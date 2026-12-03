@@ -2156,6 +2156,31 @@ body.touch .touch-hint { display: inline; }
   text-transform: uppercase;
   color: var(--muted);
 }
+/* Toutes les touches utiles sous les raccourcis : on n'a plus à ouvrir le
+   menu d'accueil pour retrouver une commande. Quatre colonnes = deux paires
+   touche/action par ligne, pour rester compact malgré la liste complète. */
+.pause-keys {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 4px 10px;
+  margin: 0 0 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  font-size: 10px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+.pause-keys b {
+  color: var(--text);
+  font-weight: 600;
+}
+.pause-keys > span:nth-child(odd) {
+  text-align: right;
+  white-space: nowrap;
+}
+@media (max-width: 720px) {
+  .pause-keys { grid-template-columns: auto minmax(0, 1fr); }
+}
 .showroom-body { grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr); }
 .showroom-sheet {
   gap: 10px;
@@ -2219,6 +2244,7 @@ body.touch .touch-hint { display: inline; }
   .pause-grid { gap: 6px 12px; margin: 6px 0; }
   .pause-item { padding: 6px 8px; font-size: 8.5px; }
   .pause-foot { padding-top: 6px; }
+  .pause-keys { gap: 2px 8px; margin-bottom: 6px; padding-top: 6px; font-size: 8px; }
 }
 
 /* Téléphone couché très court : trois colonnes plutôt que deux, pour que le

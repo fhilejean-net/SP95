@@ -1253,6 +1253,13 @@ async function boot() {
     // A menu button keeps the focus when its overlay is hidden, and Space would
     // then re-click it instead of pulling the handbrake.
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    // Le mouillé ne suit pas d'une session à l'autre : chaque départ repart sur
+    // le sec, col compris. Il se rallume avec G, jamais par héritage d'un
+    // réglage laissé sur une autre carte.
+    if (isWetRoad()) {
+      setWetRoad(false);
+      applyWetLook(false);
+    }
     // Sur la carte du circuit il n'y a qu'une piste : les départs de la ville y
     // retombent sur la ligne droite des stands, et la course sur la ceinture n'y
     // existe pas.
