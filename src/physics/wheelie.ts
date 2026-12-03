@@ -28,6 +28,8 @@ export interface WheelieInput {
   axleTorque: number;
   /** Throttle pedal, 0..1: it is the angle the rider asks the front to hold. */
   throttle: number;
+  /** Poids du pilote vers l'arrière, 0..1 : le bouton de wheelie, maintenu. */
+  riderLean?: number;
   /** Front + rear brake pedal, 0..1. */
   brake: number;
   /** Rear tire on the ground. */
@@ -48,8 +50,8 @@ export const LOOP_ANGLE = 1.52;
 
 /**
  * From here the tail unit scrapes the tarmac: a bavette. It sits just above the
- * angle a rider can hold on the throttle, so the bavette is something he has to
- * push for with a second clutch-up, and then brake back out of.
+ * angle the throttle alone can hold: lean back and keep the gas on to reach it,
+ * then brake to come back down.
  */
 export const BAVETTE_ANGLE = 0.9;
 
@@ -121,14 +123,20 @@ export function effectiveGravity(
 }
 
 /**
- * Angle the throttle asks for. A closed throttle asks for nothing, full gas
- * asks for a wheelie just under the balance point: that is the angle a rider
- * holds, and the bavette is what happens when he pops it past that.
+ * Angle the rider asks for. The gas alone holds a wheelie below the balance
+ * point; the rider's weight back (the held button) adds its own torque and
+ * takes it to the bavette. Braking brings it back down.
  */
-export function holdTarget(throttle: number, brake: number): number {
+export function holdTarget(throttle: number, brake: number, riderLean = 0): number {
   const t = Math.max(0, Math.min(1, (throttle - 0.1) / 0.9));
   const eased = t * t * (3 - 2 * t);
-  const target = HOLD_LOW + (HOLD_HIGH - HOLD_LOW) * eased;
+  const lean = Math.max(0, Math.min(1, riderLean));
+  // Le maximum tient la bavette sans passer le point d'équilibre : un seul
+  // bouton maintenu, gaz au fond, et la queue racle sans partir en boucle.
+  const target =
+    HOLD_LOW +
+    (HOLD_HIGH - HOLD_LOW) * eased +
+    lean * (BAVETTE_ANGLE + 0.01 - HOLD_HIGH);
   return Math.max(0, target - brake * 1.4);
 }
 
@@ -169,7 +177,7 @@ export function wheelieAcceleration(
   // the clutch-up (or a wheelie already in progress) breaks that support.
   const engaged = pitch > LIFT_ANGLE || pitchVelocity > 0.3;
 
-  const target = holdTarget(input.throttle, input.brake);
+  const target = holdTarget(input.throttle, input.brake, input.riderLean ?? 0);
   const hold = Math.max(0, effectiveGravity(geometry, mass, target));
   const wanted = hold + (target - pitch) * RIDER_GAIN;
   const lift = engaged ? Math.max(0, Math.min(RIDER_MAX, wanted)) * authority : 0;

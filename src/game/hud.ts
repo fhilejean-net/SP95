@@ -352,7 +352,7 @@ export class Hud {
     // le bandeau disparaît avec les autres commandes de caisse.
     document.getElementById('drive-modes')?.classList.toggle('hidden', bike);
     this.hint.textContent = bike
-      ? 'Espace wheelie · S frein et marche arrière · C caméra · ZQSD conduire · Échap menu'
+      ? 'Espace tenu = wheelie · gaz pour monter · S frein · C caméra · Échap menu'
       : 'ZQSD conduire · Espace frein à main · T antipatinage · Souris caméra · Échap menu';
     // On a bike the handbrake button has nothing to pull: it becomes the
     // one-touch wheelie, right where the thumb already is.

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
+  CIRCUIT,
   COL_VILLAGE,
   DIRT_TRACKS,
   DRIFT_PAD,
@@ -20,6 +21,7 @@ import {
 } from './layout.ts';
 import type { EnvironmentMaterials } from '../render/materials.ts';
 import { GROUP_GROUND, GROUP_WORLD } from '../physics/vehicle.ts';
+import { circuitFloor } from './circuit.ts';
 
 /** Static ground: the tires cast into it, the chassis shell ignores it. */
 const GROUND_GROUP = (GROUP_GROUND << 16) | 0xffff;
@@ -68,7 +70,16 @@ export function buildTerrain(scene: THREE.Scene, world: RAPIER.World, mats: Envi
       const i = iz * count + ix;
       const x = -half + ix * step;
       const z = -half + iz * step;
-      const y = heightAt(x, z);
+      let y = heightAt(x, z);
+      // La grille de terrain (~6 m) est plus grossière que la piste : entre
+      // deux nœuds, son interpolation peut passer au-dessus de l'asphalte et
+      // former une bosse d'herbe que la roue prend pour un tremplin — le
+      // « second sol » de Suzuka. On tient les nœuds proches de la piste bien
+      // sous elle ; la dalle du modèle reste, elle, la surface visible.
+      if (CIRCUIT.active) {
+        const road = circuitFloor(x, z);
+        if (road !== null) y = Math.min(y, road - 0.75);
+      }
       heights[i] = y;
       positions[i * 3] = x;
       positions[i * 3 + 1] = y;

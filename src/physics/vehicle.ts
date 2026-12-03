@@ -31,9 +31,17 @@ export interface VehicleInput {
   /** -1 full left, +1 full right. */
   steer: number;
   handbrake: boolean;
+  /** Poids du pilote vers l'arrière, 0..1 : wheelie de la moto, ignoré en auto. */
+  riderLean?: number;
 }
 
-export const NEUTRAL_INPUT: VehicleInput = { throttle: 0, brake: 0, steer: 0, handbrake: false };
+export const NEUTRAL_INPUT: VehicleInput = {
+  throttle: 0,
+  brake: 0,
+  steer: 0,
+  handbrake: false,
+  riderLean: 0,
+};
 
 /** Normale minimale pour qu'un rayon soit un appui au sol, pas une face de mur. */
 const GROUND_NORMAL_MIN = 0.55;

@@ -49,6 +49,23 @@ test('the front tire holds the nose down, so gas alone does not wheelie', () => 
   assert.ok(atRest <= 1e-6, `a bike at rest must stay down, got ${atRest.toFixed(2)}`);
 });
 
+test('holding the wheelie button leans the rider back and raises the angle', () => {
+  // Le bouton maintenu est le poids du pilote en arrière : il demande plus
+  // d'angle que le gaz seul, et c'est lui qui amène la bavette.
+  assert.ok(holdTarget(0, 0, 1) > holdTarget(0, 0));
+  assert.ok(holdTarget(0.2, 0, 1) > 0.3);
+  assert.ok(holdTarget(1, 0) < BAVETTE_ANGLE, 'gas alone stays under the bavette');
+  assert.ok(holdTarget(1, 0, 1) > BAVETTE_ANGLE, 'lean + gas reaches the bavette');
+
+  // À 0,85 rad le gaz seul fait redescendre l'avant ; le poids en arrière le
+  // tient encore, ce qui permet de monter progressivement d'un seul appui.
+  const raised = { pitch: 0.85, pitchVelocity: 0 };
+  const alone = wheelieAcceleration(raised, fullGas, geometry, mass);
+  const held = wheelieAcceleration(raised, { ...fullGas, riderLean: 1 }, geometry, mass);
+  assert.ok(alone < 0, `gas alone should fall back, got ${alone.toFixed(2)}`);
+  assert.ok(held > 0, `the held button should keep lifting, got ${held.toFixed(2)}`);
+});
+
 test('the throttle holds the front up, the brake puts it back down', () => {
   const raised = { pitch: 0.85, pitchVelocity: 0 };
   const idle = wheelieAcceleration(raised, { ...fullGas, throttle: 0 }, geometry, mass);
@@ -154,6 +171,48 @@ test('the bike backs up at walking pace when the brake is held at a standstill',
   input.brake = 0;
   step(60);
   assert.equal(bike.pushingBack, false, 'letting go stops the push');
+});
+
+test('a held wheelie button and the gas reach and hold the bavette', async () => {
+  await RAPIER.init();
+  const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
+  world.timestep = 1 / 120;
+  const ground = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
+  world.createCollider(
+    RAPIER.ColliderDesc.cuboid(600, 0.5, 600).setTranslation(0, -0.5, 0),
+    ground,
+  );
+
+  const spec = SUPERMOTARD.spec;
+  const bike = new Bike(world, { x: 0, y: spec.cgHeight, z: 0, heading: 0 }, spec);
+  const input: VehicleInput = { ...NEUTRAL_INPUT };
+  const step = (count: number) => {
+    for (let i = 0; i < count; i++) {
+      bike.step(1 / 120, input, world);
+      world.step();
+    }
+  };
+
+  step(120);
+  input.throttle = 1;
+  step(360);
+  assert.ok(bike.popWheelie(), 'la moto doit être assez rapide pour lever');
+
+  // Un seul appui, maintenu : le pilote se penche en arrière, le gaz fait le
+  // reste. L'angle doit monter jusqu'à la bavette, pas seulement au wheele.
+  input.riderLean = 1;
+  step(600);
+  assert.ok(
+    bike.pitch > BAVETTE_ANGLE - 0.06,
+    `le bouton maintenu doit atteindre la bavette, pitch ${bike.pitch.toFixed(2)}`,
+  );
+  assert.ok(bike.pitch < 1.2, 'la tenue ne doit pas partir en boucle');
+
+  // Se rasseoir et freiner redescend la bécane.
+  input.riderLean = 0;
+  input.brake = 1;
+  step(180);
+  assert.ok(bike.pitch < 0.5, `le frein doit la redescendre, ${bike.pitch.toFixed(2)}`);
 });
 
 test('the supermotard pulls away, wheelies on the pop and brakes down', async () => {

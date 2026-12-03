@@ -3,6 +3,12 @@ export interface Controls {
   brake: number;
   steer: number;
   handbrake: boolean;
+  /**
+   * Poids du pilote vers l'arrière, 0..1 : le bouton de wheelie de la moto.
+   * Maintenu, il fait monter l'angle ; relâché, le pilote se rassoit. Ignoré
+   * par les voitures.
+   */
+  riderLean: number;
 }
 
 type Action =
@@ -25,6 +31,9 @@ export class InputManager {
   private throttleSmooth = 0;
   private brakeSmooth = 0;
   private steerSmooth = 0;
+  private riderLeanSmooth = 0;
+  /** Bouton de wheelie maintenu depuis le HUD (souris ou doigt). */
+  private wheelieHeld = false;
   private gamepadIndex: number | null = null;
 
   orbitYaw = 0;
@@ -254,6 +263,22 @@ export class InputManager {
     const handbrake =
       this.keys.has('Space') || this.touchHandbrake || (activePad?.buttons[0]?.pressed ?? false);
 
+    // Le wheelie est un geste continu : le pilote se penche en arrière tant
+    // que le bouton est tenu, puis se relève dès qu'il le lâche. Un appui
+    // bref ne donne donc qu'un petit wheele ; c'est la tenue qui monte.
+    const leanTarget =
+      this.keys.has('Space') ||
+      this.touchHandbrake ||
+      this.wheelieHeld ||
+      (activePad?.buttons[1]?.pressed ?? false)
+        ? 1
+        : 0;
+    const leanRate = leanTarget > this.riderLeanSmooth ? 2.4 : 4;
+    this.riderLeanSmooth += Math.max(
+      -leanRate * dt,
+      Math.min(leanRate * dt, leanTarget - this.riderLeanSmooth),
+    );
+
     this.orbitIdle += dt;
     if (!this.orbitLock && !this.orbitActive && this.orbitIdle > 1.6) {
       const decay = Math.exp(-dt * 2.2);
@@ -266,6 +291,7 @@ export class InputManager {
       brake: this.brakeSmooth,
       steer: this.steerSmooth,
       handbrake,
+      riderLean: this.riderLeanSmooth,
     };
   }
 
@@ -277,9 +303,16 @@ export class InputManager {
     return false;
   }
 
+  /** Le bouton WHEELIE du HUD se tient comme la touche : pointerdown/up. */
+  setRiderLeanHold(on: boolean): void {
+    this.wheelieHeld = on;
+  }
+
   clear(): void {
     this.keys.clear();
     this.pendingActions.clear();
+    this.wheelieHeld = false;
+    this.riderLeanSmooth = 0;
     this.touchLeft = false;
     this.touchRight = false;
     this.touchSteer = 0;

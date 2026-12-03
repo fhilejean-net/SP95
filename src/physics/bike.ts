@@ -327,13 +327,11 @@ export class Bike {
     if (this.popCooldown > 0 || this.bailTimer > 0) return false;
     if (!this.wheels[1].contact) return false;
     if (Math.abs(dot(this.body.linvel(), forwardOf(this.rotation))) < 2) return false;
-    // A clutch dump, not a launch ramp: it breaks the front loose, then the
-    // throttle decides how high the rider takes it. At the top of a wheelie the
-    // same button is the push into a bavette: from the angle the throttle
-    // holds it needs a real kick, otherwise the tail never reaches the road.
-    const bavettePush = this.pitch > 0.45;
+    // Une impulsion d'embrayage, pas une rampe de lancement : elle décolle
+    // l'avant, puis c'est le bouton maintenu (le poids du pilote en arrière) et
+    // le gaz qui font monter l'angle. Un second appui n'est plus nécessaire.
     const headroom = 0.35 + 0.65 * clamp(1 - this.pitch / 1.2, 0, 1);
-    this.pitchVelocity += (bavettePush ? 3.9 : 0.62) * headroom;
+    this.pitchVelocity += 0.62 * headroom;
     this.popCooldown = 0.6;
     return true;
   }
@@ -625,6 +623,7 @@ export class Bike {
       axleTorque: drive.axleTorque * clamp(1 - Math.abs(vLong) / 62, 0.1, 1),
       throttle: input.throttle,
       brake: brakeInput,
+      riderLean: input.riderLean ?? 0,
       rearContact: this.wheels[1].contact && this.bailTimer <= 0,
       speed: vLong,
       grip: this.rearSurfaceGrip(),

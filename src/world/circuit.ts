@@ -759,7 +759,16 @@ export async function buildCircuit(
   // roues et le collider lisent alors exactement la même surface, et une roue
   // qui rate un triangle ne se retrouve plus quelques centimètres à côté.
   const modelFloor = floorAt;
-  floorAt = (x, z, reference) => roadQuery(x, z, reference) ?? modelFloor(x, z);
+  floorAt = (x, z, reference) => {
+    const road = roadQuery(x, z, reference);
+    if (road !== null) return road;
+    const model = modelFloor(x, z);
+    if (model === null) return null;
+    // Le maximum de la case peut être le tablier du croisement ou un toit :
+    // une surface au-dessus de ce qui interroge n'est pas son sol.
+    if (reference !== undefined && model > reference + 0.1) return null;
+    return model;
+  };
 
   CIRCUIT.surface = (x, z): SurfaceKind | null => {
     if (!insidePlate(x, z) || !cellOf(x, z, cell)) return null;
@@ -876,6 +885,17 @@ export async function buildCircuit(
     [...looseMeshes, ...groundMeshes.filter((mesh) => !asphaltMeshes.includes(mesh))],
     1,
   );
+  // Le sol du modèle remonte parfois au-dessus de l'asphalte juste au bord
+  // (talus, vibreur, herbe tassée). La roue y lisait une bosse et la voiture
+  // décollait en sortie de virage. On ramène les nœuds proches de la piste
+  // sous son niveau : le bas-côté reste plat jusqu'au gravier, puis reprend le
+  // relief naturel au-delà du collet.
+  for (let i = 0; i < offTrack.vertices.length; i += 3) {
+    const level = roadQuery(offTrack.vertices[i], offTrack.vertices[i + 2]);
+    if (level === null) continue;
+    const cap = level - 0.12;
+    if (offTrack.vertices[i + 1] > cap) offTrack.vertices[i + 1] = cap;
+  }
   const offTrackTriangles = appendFlatRoad(offTrack, GROUND_GROUP, 0.06);
   console.log(
     `Circuit : sol hors piste ${offTrackTriangles} triangles d'herbe et de gravier ` +

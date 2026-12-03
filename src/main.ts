@@ -386,8 +386,10 @@ async function boot() {
       : null,
   );
   /** Sol de jeu sous une roue : la dalle du circuit passe avant le terrain. */
-  const groundAt = (x: number, z: number) =>
-    mollendruz ? mollendruz.floor(x, z) : Math.max(terrain.sample(x, z), circuitFloor(x, z) ?? -Infinity);
+  const groundAt = (x: number, z: number, reference?: number) =>
+    mollendruz
+      ? mollendruz.floor(x, z)
+      : Math.max(terrain.sample(x, z), circuitFloor(x, z, reference) ?? -Infinity);
 
   // La carte du col construit sa propre dalle : on y peint les places du
   // polygone OSM, sinon le parking reste une grande surface grise sans repères.
@@ -542,8 +544,16 @@ async function boot() {
    * ensuite. Elle sert de filet aux rayons de roue — la grille de collision de
    * la piste a des trous, et sans elle la voiture traversait l'asphalte.
    */
-  const floorLookup = (x: number, z: number, reference?: number): number | null =>
-    circuitFloor(x, z, reference) ?? groundAt(x, z);
+  const floorLookup = (x: number, z: number, reference?: number): number | null => {
+    const track = circuitFloor(x, z, reference);
+    if (track !== null) return track;
+    const ground = groundAt(x, z, reference);
+    // Une surface *au-dessus* de ce qui interroge n'est pas le sol : c'est le
+    // tablier du croisement, un toit de tribune. Sans ce garde-fou, le filet
+    // de récupération posait la voiture sur le pont — le « second sol ».
+    if (reference !== undefined && ground > reference + 0.1) return null;
+    return ground;
+  };
   /** Profondeur sous le sol au-delà de laquelle on repose la caisse sur place. */
   const FALL_RECOVERY_DEPTH = 2;
   let carVehicle: Vehicle = new Vehicle(
@@ -1501,7 +1511,7 @@ async function boot() {
       });
     }
     startMode('free', 'summit');
-    hud.flash('Supermotard · Espace pour le wheelie', { accent: true, duration: 2200 });
+    hud.flash('Supermotard · Espace tenu pour le wheelie', { accent: true, duration: 2200 });
   }
 
   /** TCS on/off: cuts the per-wheel torque cap, for drifts and burnouts. */
@@ -1925,10 +1935,18 @@ async function boot() {
     if (bike.popWheelie()) audio.clutchBang(bavette ? 0.7 : 1);
   }
 
-  document.getElementById('wheelie-chip')?.addEventListener('click', (event) => {
+  // Le bouton du HUD se tient : l'appui déclenche l'embrayage, la tenue fait
+  // monter l'angle, le relâchement rassoit le pilote.
+  const wheelieChip = document.getElementById('wheelie-chip');
+  wheelieChip?.addEventListener('pointerdown', (event) => {
+    event.preventDefault();
     (event.currentTarget as HTMLElement).blur();
+    input.setRiderLeanHold(true);
     triggerWheelie();
   });
+  for (const type of ['pointerup', 'pointercancel', 'pointerleave']) {
+    wheelieChip?.addEventListener(type, () => input.setRiderLeanHold(false));
+  }
   // The touch handbrake doubles as the wheelie button on the bike.
   document.getElementById('touch-handbrake')?.addEventListener('pointerdown', () => {
     triggerWheelie();
@@ -2210,7 +2228,7 @@ async function boot() {
     // châssis qui traverse une dalle mince, un trou entre deux tuiles — on la
     // repose sur place, au lieu de la laisser tomber dans le vide.
     const state = vehicle.state;
-    const floor = floorLookup(state.position.x, state.position.z);
+    const floor = floorLookup(state.position.x, state.position.z, state.position.y);
     if (floor !== null && state.position.y < floor - FALL_RECOVERY_DEPTH) {
       const yaw = Math.atan2(
         2 * (state.rotation.w * state.rotation.y),
