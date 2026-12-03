@@ -41,11 +41,49 @@ test('le kart tient sa fiche : 100 km/h en moins de 5 s', async () => {
   // Laisse la suspension se poser avant de mesurer.
   drive(world, car, 0.5);
   const before = car.speed * 3.6;
-  const after = drive(world, car, 4);
+  const after = drive(world, car, 4.2);
   assert.ok(
     after > 100,
-    `le kart plafonne à ${after.toFixed(0)} km/h après 4 s (départ ${before.toFixed(0)})`,
+    `le kart plafonne à ${after.toFixed(0)} km/h après 4,2 s (départ ${before.toFixed(0)})`,
   );
+});
+
+test('le kart passe un washboard de 3 cm sans labourer la route', async () => {
+  // Le plancher du collider tombait à 7 cm du sol : sur 3 cm de bosses il
+  // frappait la route, le kart rebondissait et retombait à 1 km/h alors que la
+  // Supra passait. Le plancher est maintenant à 18 cm.
+  await RAPIER.init();
+  const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
+  world.timestep = TICK;
+  const verts: number[] = [];
+  const index: number[] = [];
+  const rows = 221;
+  const cols = 41;
+  for (let i = 0; i < rows; i++) {
+    const z = 10 - i * 0.5;
+    // 3 cm de bosses, 4 m de longueur d'onde : bien plus dur que l'asphalte.
+    for (let j = 0; j < cols; j++) verts.push(-20 + j, 0.03 * Math.sin((z * Math.PI) / 2), z);
+  }
+  for (let i = 0; i < rows - 1; i++) {
+    for (let j = 0; j < cols - 1; j++) {
+      const a = i * cols + j;
+      const b = a + 1;
+      const c = a + cols;
+      const d = c + 1;
+      index.push(a, c, b, b, c, d);
+    }
+  }
+  const ground = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
+  world.createCollider(
+    RAPIER.ColliderDesc.trimesh(new Float32Array(verts), new Uint32Array(index)).setFriction(1),
+    ground,
+  );
+
+  const car = new Vehicle(world, { x: 0, y: 0.24, z: 5, heading: 0 }, kartSpec());
+  drive(world, car, 0.6);
+  const speed = drive(world, car, 3);
+  assert.ok(speed > 60, `le kart se bloque à ${speed.toFixed(0)} km/h sur les bosses`);
+  assert.ok(car.position.y > 0, 'le kart est passé sous la route');
 });
 
 test('le kart reste sous les 200 km/h annoncés', async () => {

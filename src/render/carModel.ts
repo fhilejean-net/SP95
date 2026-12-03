@@ -388,6 +388,10 @@ function buildFallbackCar(
    *  ramené à l'origine, comme le fait le découpage, sinon les roues
    *  procédurales tombent à côté des passages de roue. */
   axleZ: number | null = null,
+  /** Moyeux mesurés sur le modèle (kart) : positions, rayon et voie réels. */
+  picks: WheelPick[] | null = null,
+  /** Pose explicite des roues (kart), prioritaire sur la mesure. */
+  wheelPose: { x: number; z: number; radius: number; halfWidth?: number }[] | null = null,
 ): CarVisual {
   const size = body.getSize(new THREE.Vector3());
   const centre = body.getCenter(new THREE.Vector3());
@@ -398,26 +402,66 @@ function buildFallbackCar(
   const radius = spec.wheelRadius;
   const halfTrack = spec.track / 2;
   const halfBase = spec.wheelbase / 2;
-  const hubs = [
-    new THREE.Vector3(-halfTrack, hubY, -halfBase),
-    new THREE.Vector3(halfTrack, hubY, -halfBase),
-    new THREE.Vector3(-halfTrack, hubY, halfBase),
-    new THREE.Vector3(halfTrack, hubY, halfBase),
-  ];
+
+  // Les moyeux mesurés valent mieux que la fiche : sur le kart, la voie de la
+  // fiche (1,06 m) posait les roues procédurales 10 cm à l'extérieur des roues
+  // dessinées, et le découpage, visant ce mauvais cercle, laissait les quatre
+  // roues du GLB dans la carrosserie. On voyait donc huit roues, dont quatre
+  // empilées à l'arrière. On monte et on découpe maintenant sur les moyeux du
+  // modèle (0,858 m de voie, 0,727 m d'empattement, rayon 0,139 m).
+  const measured = picks && picks.length === 4 ? picks : null;
+  const pose = wheelPose && wheelPose.length === 4 ? wheelPose : null;
+  const axle = pose ? (pose[0].z + pose[2].z) / 2 : axleZ ?? centre.z;
+  const hubRadius = pose
+    ? pose[0].radius * scale
+    : measured
+      ? measured[0].radius * scale
+      : radius;
+  const hubs = pose
+    ? pose.map(
+        (wheel) =>
+          new THREE.Vector3(
+            (wheel.x - centre.x) * scale,
+            hubY,
+            (wheel.z - axle) * scale,
+          ),
+      )
+    : measured
+      ? measured.map(
+          (pick) =>
+            new THREE.Vector3(
+              (pick.hub[0] - centre.x) * scale,
+              hubY,
+              (pick.hub[2] - axle) * scale,
+            ),
+        )
+      : [
+          new THREE.Vector3(-halfTrack, hubY, -halfBase),
+          new THREE.Vector3(halfTrack, hubY, -halfBase),
+          new THREE.Vector3(-halfTrack, hubY, halfBase),
+          new THREE.Vector3(halfTrack, hubY, halfBase),
+        ];
   const width = Math.max(0.16, radius * 0.55);
 
-  // Le point le plus bas du modèle doit effleurer le sol sous les roues.
+  // Le centre de roue du modèle tombe exactement sur le moyeu physique, donc le
+  // bas du pneu dessiné sur le bas du pneu procédural (et sur le sol).
   const scaledMinY = body.min.y * scale;
+  const modelHubY = pose
+    ? (body.min.y + pose[0].radius) * scale
+    : measured
+      ? measured[0].hub[1] * scale
+      : null;
   const offset = new THREE.Vector3(
     -centre.x * scale,
-    hubY - radius + 0.03 - scaledMinY,
-    -(axleZ ?? centre.z) * scale,
+    modelHubY === null ? hubY - radius + 0.03 - scaledMinY : hubY - modelHubY,
+    -axle * scale,
   );
 
   const group = new THREE.Group();
   group.name = 'car';
   let paintMaterial: THREE.MeshStandardMaterial | null = null;
 
+  let carvedTriangles = 0;
   for (const mesh of meshes) {
     const source = geometries.get(mesh)!;
     const position = source.attributes.position as THREE.BufferAttribute;
@@ -435,11 +479,12 @@ function buildFallbackCar(
       const z = position.getZ(a) * scale + offset.z;
       let inside = false;
       for (const hub of hubs) {
-        if (Math.abs(x - hub.x) > width * 0.9) continue;
-        if (Math.hypot(y - hub.y, z - hub.z) < radius * 1.12) inside = true;
+        if (Math.abs(x - hub.x) > width * 1.05) continue;
+        if (Math.hypot(y - hub.y, z - hub.z) < hubRadius * 1.18) inside = true;
         if (inside) break;
       }
       if (!inside) kept.push(a, b, c);
+      else carvedTriangles++;
     }
     if (kept.length === 0) continue;
     const part = new THREE.BufferGeometry();
@@ -478,8 +523,13 @@ function buildFallbackCar(
     if (!paintMaterial && candidate instanceof THREE.MeshStandardMaterial) paintMaterial = candidate;
   }
 
+  if (carvedTriangles < 200) {
+    console.warn(`fallback: aucune roue dessinée n'a pu être retirée (${carvedTriangles} triangles)`);
+  }
   const tyre = new THREE.MeshStandardMaterial({ color: 0x141517, roughness: 0.9, metalness: 0.02 });
-  const rim = new THREE.MeshStandardMaterial({ color: 0xb9bdc2, roughness: 0.32, metalness: 0.9 });
+  // Jantes dorées : c'est la seule voiture qui passe par ce repli, et ses
+  // jantes d'origine sont jaunes. Des disques gris faisaient accessoire.
+  const rim = new THREE.MeshStandardMaterial({ color: 0xd0a52a, roughness: 0.34, metalness: 0.75 });
   const wheelGroups: THREE.Group[] = [];
   for (const hub of hubs) {
     const wheel = new THREE.Group();
@@ -680,6 +730,8 @@ export async function loadCarVisual(def: CarDef, spec: VehicleSpec): Promise<Car
     let carvedWheels = false;
     /** Milieu des essieux mesurés, en unités du modèle, pour le repli. */
     let measuredAxleZ: number | null = null;
+    /** Les quatre moyeux mesurés : le repli doit poser ses roues dessus. */
+    let measuredPicks: WheelPick[] | null = null;
     if (!detected) {
       // Modèles qui livrent leurs quatre roues dans un maillage par matière :
       // la boîte d'une telle pièce fait la taille de la voiture. On regroupe
@@ -698,20 +750,33 @@ export async function loadCarVisual(def: CarDef, spec: VehicleSpec): Promise<Car
         const span = Math.max(box.max.x - box.min.x, box.max.z - box.min.z);
         return span > modelLength * 0.15;
       });
+      const parts = merged.map((mesh) => geometryPart(geometries.get(mesh)!));
       const clusters =
-        merged.length > 0
+        parts.length > 0
           ? namedParts
-            ? clusterWheels(
-                merged.map((mesh) => geometryPart(geometries.get(mesh)!)),
-                bodyData,
-              )
+            ? clusterWheels(parts, bodyData)
             : // Aucun nom de roue : seul le sol dit où elles sont.
-              contactHubs(
-                merged.map((mesh) => geometryPart(geometries.get(mesh)!)),
-                bodyData,
-              )
+              contactHubs(parts, bodyData)
           : null;
-      if (clusters) measuredAxleZ = (clusters[0].hub[2] + clusters[2].hub[2]) / 2;
+      if (!clusters) {
+        // Le kart a un nom qui sent la roue sur une pièce qui traverse toute
+        // la voiture : le regroupement par noms échoue et le filtre ne garde
+        // qu'une pièce. Le sol, lui, dit exactement où sont les quatre pneus.
+        // On mesure donc sur **toutes** les pièces, mais seulement pour le
+        // repli : on ne découpe pas la carrosserie du kart en morceaux.
+        const allParts = meshes
+          .filter((mesh) => !FIXED_WHEEL_PARTS.test(labels.get(mesh)!))
+          .map((mesh) => geometryPart(geometries.get(mesh)!));
+        const hull = allParts.length > 0 ? contactHubs(allParts, bodyData) : null;
+        if (hull) {
+          measuredPicks = hull;
+          measuredAxleZ = (hull[0].hub[2] + hull[2].hub[2]) / 2;
+        }
+      }
+      if (clusters) {
+        measuredPicks = clusters;
+        measuredAxleZ = (clusters[0].hub[2] + clusters[2].hub[2]) / 2;
+      }
       const carved = clusters ? carveWheels(merged, geometries, clusters) : null;
       if (clusters && carved) {
         for (const mesh of merged) {
@@ -745,8 +810,19 @@ export async function loadCarVisual(def: CarDef, spec: VehicleSpec): Promise<Car
       // caisse ou l'échappement, qui tournent alors avec la jante. On garde la
       // carrosserie entière et on monte des roues procédurales dans ses
       // passages — recadrées sur les essieux mesurés, comme le découpage.
-      console.warn(`${def.id}: roues non extraites — roues procédurales montées sur la carrosserie`);
-      return buildFallbackCar(spec, meshes, geometries, body, measuredAxleZ);
+      console.warn(
+        `${def.id}: roues non extraites — roues procédurales montées sur la carrosserie ` +
+          `(moyeux mesurés : ${measuredPicks?.length ?? 0}, axleZ ${measuredAxleZ})`,
+      );
+      return buildFallbackCar(
+        spec,
+        meshes,
+        geometries,
+        body,
+        measuredAxleZ,
+        measuredPicks,
+        def.fallbackWheels ?? null,
+      );
     }
     hubs = detected.map((pick) => new THREE.Vector3(pick.hub[0], pick.hub[1], pick.hub[2]));
     radii = detected.map(() => detected[0].radius);

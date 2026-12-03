@@ -16,6 +16,18 @@ export interface CarDef {
   yaw: number;
   /** One line of provenance, shown in the picker. */
   origin?: string;
+  /**
+   * Moyeux des roues dans le repère du fichier, en unités du modèle.
+   *
+   * Le kart livre ses roues dans des objets muets qui traversent toute la
+   * voiture : ni les noms ni la mesure par contact ne retrouvent les quatre
+   * coins de façon fiable. Sans cette pose, le repli montait des roues
+   * procédurales aux cotes de la fiche (voie 1,06 m) pendant que les roues
+   * dessinées du GLB (voie 0,858 m) restaient dans la carrosserie : huit roues
+   * visibles, dont deux paires empilées. Les valeurs viennent de
+   * `scripts/analyze-car.mjs` sur go_kart_opt.glb.
+   */
+  fallbackWheels?: { x: number; z: number; radius: number; halfWidth?: number }[];
   spec: VehicleSpec;
 }
 
@@ -652,6 +664,17 @@ export const CARS: CarDef[] = [
     // le faisait rouler en marche arrière (le pare-chocs arrière passait
     // devant).
     yaw: 0,
+    // Cotes des quatre roues relevées sur le GLB (centimètres) : essieu avant
+    // à z = -60, essieu arrière à z = +42, pneus de 13,9 cm de rayon. La
+    // détection par k-moyennes s'était trompée de 18 cm en long et de 10 cm en
+    // large, d'où les roues procédurales posées entre les vraies. Le repli les
+    // pose ici et découpe les roues d'origine autour.
+    fallbackWheels: [
+      { x: -53.0, z: -60.0, radius: 13.9, halfWidth: 8.4 },
+      { x: 53.0, z: -60.0, radius: 13.9, halfWidth: 8.4 },
+      { x: -48.0, z: 42.0, radius: 13.9, halfWidth: 8.4 },
+      { x: 48.0, z: 42.0, radius: 13.9, halfWidth: 8.4 },
+    ],
     spec: {
       ...STOCK_SPEC,
       name: 'Piss Missile',
@@ -670,8 +693,12 @@ export const CARS: CarDef[] = [
       muFront: 2.1,
       muRear: 2.15,
       peakSlipAngle: 0.17,
-      springK: 62000,
-      springC: 6200,
+      // Le kart sautait sur chaque aspérité avec 62 kN/m et 6 cm de course :
+      // assez raide pour que la moindre bosse le décolle, et assez court pour
+      // qu'il retombe en butée. Plus souple, il absorbe la route au lieu de la
+      // prendre dans les roues.
+      springK: 46000,
+      springC: 4700,
       arbFront: 30000,
       arbRear: 22000,
       // `rideHeight` est la longueur libre de la suspension, pas la garde au
@@ -679,21 +706,31 @@ export const CARS: CarDef[] = [
       // repos et la butée pousse en permanence.
       rideHeight: 0.15,
       // Cotes du GLB, converties à l'identique (il est en centimètres) :
-      // 168,4 × 124,8 × 50,5, moyeux à ±42,9 en x et -43,0/+29,7 en z, pneus de
-      // rayon 13,9. La fiche précédente gardait ces rapports mais multipliait
-      // tout par 2,26 (empattement 1,65 m, voie 1,95 m) : le kart faisait 3,8 m
-      // de long, ses roues procédurales tombaient 15 cm à côté des passages de
-      // roue et son collider de 1 m de haut traversait la route.
+      // 168,4 × 124,8 × 50,5, pneus de rayon 13,9. Les essieux, mesurés sur
+      // les paquets de sommets du bas (Object_6/Object_7), sont à z = -60 et
+      // +42, avec des voies de 1,06 et 0,96 m. La fiche précédente gardait
+      // 0,73 m d'empattement et 1,06 m de voie unique, d'où des roues physiques
+      // posées entre les roues dessinées.
       wheelRadius: 0.139,
-      wheelTravel: 0.06,
+      wheelTravel: 0.08,
       brakeTorque: 2600,
       maxSteer: 1.15,
       steerRate: 4.4,
-      wheelbase: 0.73,
-      // Voie prise au centre des bandes de contact, pas au plancher : les pneus
-      // du kart sont à ±0,53, à ras de la caisse (124,8 de large).
-      track: 1.06,
-      bodyHalf: { x: 0.62, y: 0.25, z: 0.84 },
+      // Essieux mesurés sur le GLB : avant z = -0,60, arrière z = +0,42, soit
+      // 1,02 m d'empattement. L'ancienne cote (0,73 m) venait d'une détection
+      // qui confondait les roues avec le pare-chocs : les roues physiques
+      // tombaient entre les roues dessinées et le kart piquait du nez.
+      wheelbase: 1.02,
+      // Voie moyenne (avant 1,06, arrière 0,96) : le rendu garde les deux
+      // voies mesurées, la physique n'en a qu'une.
+      track: 1.01,
+      // Boîte de collision basse : avec 0,25 m de demi-hauteur, le plancher du
+      // cuboid tombait à 7 cm de la route et labourait la moindre bosse — le
+      // kart rebondissait et tombait à 1 km/h sur un washboard de 3 cm que la
+      // Supra passait à 163. Le plancher est maintenant à 18 cm, au-dessus des
+      // aspérités ; la masse et l'inertie sont posées à part, donc la tenue de
+      // route ne change pas.
+      bodyHalf: { x: 0.62, y: 0.14, z: 0.84 },
       driveFront: 0,
       tractionControl: 0.85,
     },
