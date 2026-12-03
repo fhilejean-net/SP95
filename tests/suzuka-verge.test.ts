@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { VERGE_FLAT, VERGE_GRADE, vergeHeight } from '../src/world/circuit.ts';
+import {
+  VERGE_FLAT,
+  VERGE_GRADE,
+  createSurfaceQuery,
+  vergeHeight,
+} from '../src/world/circuit.ts';
+import type { RoadSurface } from '../src/world/roadSurface.ts';
 
 /**
  * Le bas-côté de Suzuka était posé 18 cm sous le bord de l'asphalte, et les
@@ -15,6 +21,49 @@ test('le bas-côté est au niveau du bord sur les premiers mètres', () => {
   assert.ok(Math.abs(vergeHeight(level + 1, level, 1) - level) < 0.03);
   assert.ok(Math.abs(vergeHeight(level - 1, level, 1) - level) < 0.03);
   assert.ok(Math.abs(vergeHeight(level + 0.4, level, VERGE_FLAT) - level) < 0.03);
+});
+
+function triangle(vertices: number[], indices: number[]): RoadSurface {
+  return {
+    vertices: new Float32Array(vertices),
+    indices: new Uint32Array(indices),
+    triangles: indices.length / 3,
+    maxGrade: 0,
+    decks: 1,
+    dropped: 0,
+  };
+}
+
+test('la requête de cote rejette les points hors du triangle, quel que soit son sens', () => {
+  // Le triangle (0,0) (3,0) (0,3), plat à la cote 1.
+  const a = [0, 1, 0];
+  const b = [3, 1, 0];
+  const c = [0, 1, 3];
+  for (const order of [[0, 1, 2], [0, 2, 1], [2, 1, 0]]) {
+    const query = createSurfaceQuery(triangle([...a, ...b, ...c], order));
+    assert.equal(query(0.5, 0.5), 1, `intérieur, ordre ${order.join('')}`);
+    assert.equal(query(1, 1), 1, `intérieur, ordre ${order.join('')}`);
+    // Hors du triangle, à 20 cm du bord : l'ancienne requête rendait la cote
+    // d'une cellule voisine jusqu'à 3 m dehors, d'où l'herbe au-dessus du bitume.
+    assert.equal(query(3.2, 0.2), null, `dehors, ordre ${order.join('')}`);
+    assert.equal(query(-0.2, 0.2), null, `dehors, ordre ${order.join('')}`);
+    assert.equal(query(1, -0.2), null, `dehors, ordre ${order.join('')}`);
+  }
+});
+
+test('la requête interpole la cote du triangle et respecte la référence', () => {
+  // Un triangle incliné : 1 m en (0,0), 2 m en (3,0), 3 m en (0,3).
+  const low = [0, 1, 0, 3, 2, 0, 0, 3, 3];
+  const query = createSurfaceQuery(triangle(low, [0, 1, 2]));
+  assert.ok(Math.abs(query(0, 0)! - 1) < 1e-6);
+  assert.ok(Math.abs(query(1.5, 0)! - 1.5) < 1e-6);
+  // Une plaque au-dessus (un pont) ne doit être lue que si la référence est
+  // au-dessus d'elle ; sinon la roue qui passe dessous lit bien la route basse.
+  const high = [0, 5, 0, 3, 5, 0, 0, 5, 3];
+  const both = triangle([...low, ...high], [0, 1, 2, 3, 4, 5]);
+  const stacked = createSurfaceQuery(both);
+  assert.equal(stacked(0.5, 0.5), 5, 'sans référence : la plaque du dessus');
+  assert.equal(stacked(0.5, 0.5, 3), 1.5, 'sous le pont : la route basse');
 });
 
 test('la zone d’élargissement ne dépasse jamais sa pente maximale', () => {

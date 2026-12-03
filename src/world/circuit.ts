@@ -22,7 +22,7 @@ import {
 } from './layout.ts';
 import { GROUP_GROUND, GROUP_WORLD } from '../physics/vehicle.ts';
 import { createAsphaltTexture } from '../render/materials.ts';
-import { buildRoadSurface, createRoadQuery, trimPhantoms, type RoadSurface } from './roadSurface.ts';
+import { buildRoadSurface, trimPhantoms, type RoadSurface } from './roadSurface.ts';
 
 // BASE_URL garde le modèle résolvable sous /SP95/ sur GitHub Pages ; en test
 // Node, import.meta.env n'existe pas et le chemin retombe sur la racine.
@@ -191,6 +191,72 @@ export function vergeHeight(y: number, level: number, distance: number): number 
   const clamped = Math.min(level + allowed, Math.max(level - allowed, y));
   const keep = Math.min(1, Math.max(0, (VERGE_FADE - distance) / VERGE_FADE_SPAN));
   return y + (clamped - y) * keep;
+}
+
+/**
+ * Cote d'une trame roulable sous un point, avec un test barycentrique correct.
+ *
+ * `createRoadQuery` (roadSurface.ts) utilise un jeu de coordonnées barycentriques
+ * qui n'est valable que pour une seule orientation de triangle : pour l'autre, il
+ * accepte des points situés jusqu'à une case (3 m) en dehors du triangle. La
+ * requête rendait alors la cote d'une cellule voisine, avec 10 à 20 cm d'écart.
+ * Le nivellement du bas-côté s'appuyait dessus : l'herbe remontait au-dessus de
+ * l'asphalte par endroits et la roue y butait en sortie de virage. Ici les
+ * coordonnées sont normalisées (alpha pour a, beta pour b, le reste pour c), donc
+ * le test est indépendant du sens d'enroulement du triangle.
+ */
+export function createSurfaceQuery(
+  surface: RoadSurface,
+): (x: number, z: number, reference?: number) => number | null {
+  const { vertices, indices } = surface;
+  const buckets = new Map<number, number[]>();
+  const keyOf = (i: number, j: number): number => (i + 100000) * 1000000 + (j + 100000);
+  for (let t = 0; t < surface.triangles; t++) {
+    const a = indices[t * 3];
+    const b = indices[t * 3 + 1];
+    const c = indices[t * 3 + 2];
+    const minX = Math.min(vertices[a * 3], vertices[b * 3], vertices[c * 3]);
+    const maxX = Math.max(vertices[a * 3], vertices[b * 3], vertices[c * 3]);
+    const minZ = Math.min(vertices[a * 3 + 2], vertices[b * 3 + 2], vertices[c * 3 + 2]);
+    const maxZ = Math.max(vertices[a * 3 + 2], vertices[b * 3 + 2], vertices[c * 3 + 2]);
+    for (let gx = Math.floor(minX / 8); gx <= Math.floor(maxX / 8); gx++) {
+      for (let gz = Math.floor(minZ / 8); gz <= Math.floor(maxZ / 8); gz++) {
+        const key = keyOf(gx, gz);
+        const list = buckets.get(key);
+        if (list) list.push(t);
+        else buckets.set(key, [t]);
+      }
+    }
+  }
+
+  return (x, z, reference) => {
+    const list = buckets.get(keyOf(Math.floor(x / 8), Math.floor(z / 8)));
+    if (!list) return null;
+    const ceiling = reference === undefined ? Infinity : reference + 0.05;
+    let best = -Infinity;
+    for (const t of list) {
+      const a = indices[t * 3];
+      const b = indices[t * 3 + 1];
+      const c = indices[t * 3 + 2];
+      const ax = vertices[a * 3];
+      const ay = vertices[a * 3 + 1];
+      const az = vertices[a * 3 + 2];
+      const bx = vertices[b * 3];
+      const by = vertices[b * 3 + 1];
+      const bz = vertices[b * 3 + 2];
+      const cx = vertices[c * 3];
+      const cy = vertices[c * 3 + 1];
+      const cz = vertices[c * 3 + 2];
+      const denom = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
+      if (Math.abs(denom) < 1e-9) continue;
+      const alpha = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / denom;
+      const beta = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / denom;
+      if (alpha < -1e-4 || beta < -1e-4 || alpha + beta > 1 + 1e-4) continue;
+      const height = ay * alpha + by * beta + cy * (1 - alpha - beta);
+      if (height <= ceiling && height > best) best = height;
+    }
+    return best === -Infinity ? null : best;
+  };
 }
 
 export interface CircuitHandles {
@@ -447,7 +513,7 @@ export async function buildCircuit(
     asphaltMeshes.filter((mesh) => TRACK_IMAGES.test(nameOf(mesh))),
     0,
   );
-  const phantomQuery = createRoadQuery(roadCore);
+  const phantomQuery = createSurfaceQuery(roadCore);
   // Référence du raccord : la même plaque avec une case de collet, pour
   // connaître la cote de l'asphalte jusqu'à trois mètres *hors* de la piste. Le
   // nœud de piste le plus proche peut être trois mètres plus haut sur une pente
@@ -458,8 +524,8 @@ export async function buildCircuit(
     asphaltMeshes.filter((mesh) => TRACK_IMAGES.test(nameOf(mesh))),
     1,
   );
-  const apronQuery = createRoadQuery(roadApron);
-  const roadQuery = createRoadQuery(road);
+  const apronQuery = createSurfaceQuery(roadApron);
+  const roadQuery = createSurfaceQuery(road);
   console.log(
     `Piste : ${road.triangles} triangles lissés sur ${road.decks} tabliers, pente max ` +
       `${road.maxGrade.toFixed(1)} %, ${road.dropped} quads écartés`,
@@ -1062,7 +1128,16 @@ export async function buildCircuit(
       // nœud le plus proche ne sert que de repli au-delà du collet.
       const apron = apronQuery(x, z);
       const level = apron ?? nodes[best + 1];
-      offTrack.vertices[i + 1] = vergeHeight(y, level, Math.sqrt(bestSq));
+      let height = vergeHeight(y, level, Math.sqrt(bestSq));
+      // Filet final : un sommet d'herbe qui tombe au-dessus de l'asphalte ne
+      // doit jamais former une lèvre sous la roue. On ne rabat que les sommets
+      // du *même* niveau (moins de 80 cm d'écart) : la banque d'herbe qui passe
+      // sept mètres au-dessus de la route, sous le pont, n'est pas concernée.
+      const under = roadQuery(x, z);
+      if (under !== null && Math.abs(height - under) < 0.8) {
+        height = Math.min(height, under - VERGE_SEAM_DROP);
+      }
+      offTrack.vertices[i + 1] = height;
     }
   }
   const offTrackTriangles = appendFlatRoad(offTrack, GROUND_GROUP, VERGE_SEAM_DROP);
