@@ -606,6 +606,66 @@ export async function buildCircuit(
     covered.set(filled);
   }
 
+  // 2b. Aucun trou dans l'emprise. La propagation ci-dessus s'arrête à
+  // FADE_PASSES cases ; les grandes dalles d'herbe du modèle n'ont pas de sommet
+  // avant cela. `CIRCUIT.ground` renvoyait alors null pour ces cases et
+  // `heightAt` retombait sur le relief naturel : une colline de quinze mètres
+  // traversait l'herbe de la dalle, à côté de la piste — le « second sol » qui
+  // envoyait la voiture en l'air. On comble ces cases depuis la case couverte
+  // la plus proche, sans jamais sortir de l'emprise ni dépasser le niveau local.
+  const queued = new Uint8Array(cells);
+  const queue: number[] = [];
+  const insideCell = (cx: number, cz: number): boolean => {
+    const lx = (cx - CELL_MARGIN + 0.5) * stepLocal - halfX;
+    const lz = (cz - CELL_MARGIN + 0.5) * stepLocal - halfZ;
+    return Math.abs(lx) <= halfX && Math.abs(lz) <= halfZ;
+  };
+  for (let cz = 0; cz < rows; cz++) {
+    for (let cx = 0; cx < columns; cx++) {
+      const index = cz * columns + cx;
+      if (covered[index] || !insideCell(cx, cz)) continue;
+      let best = Infinity;
+      for (let dz = -1; dz <= 1; dz++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const nx = cx + dx;
+          const nz = cz + dz;
+          if (nx < 0 || nx >= columns || nz < 0 || nz >= rows) continue;
+          const neighbour = nz * columns + nx;
+          if (!covered[neighbour] || groundY[neighbour] >= best) continue;
+          best = groundY[neighbour];
+        }
+      }
+      if (best === Infinity) continue;
+      groundY[index] = best;
+      covered[index] = 1;
+      ring[index] = 0;
+      queued[index] = 1;
+      queue.push(index);
+    }
+  }
+  for (let head = 0; head < queue.length; head++) {
+    const index = queue[head];
+    const cx = index % columns;
+    const cz = (index / columns) | 0;
+    for (const [dx, dz] of [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ]) {
+      const nx = cx + dx;
+      const nz = cz + dz;
+      if (nx < 0 || nx >= columns || nz < 0 || nz >= rows) continue;
+      const neighbour = nz * columns + nx;
+      if (covered[neighbour] || queued[neighbour] || !insideCell(nx, nz)) continue;
+      groundY[neighbour] = groundY[index];
+      covered[neighbour] = 1;
+      ring[neighbour] = 0;
+      queued[neighbour] = 1;
+      queue.push(neighbour);
+    }
+  }
+
   // La cote de la surface *visible* suit le même chemin, mais avec le maximum du
   // voisinage. Les grandes dalles d'herbe n'ont aucun sommet à l'intérieur de la
   // plupart des cases : sans cette propagation, `surfaceY` resterait vide
