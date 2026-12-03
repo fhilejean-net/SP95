@@ -102,18 +102,61 @@
         scene.add(root);
         current = root;
 
-        const box = new THREE.Box3().setFromObject(root);
-        const size = box.getSize(new THREE.Vector3());
-        const center = box.getCenter(new THREE.Vector3());
-        const radius = 0.5 * Math.max(size.x, size.y, size.z);
-        const dist = (radius / Math.sin(THREE.MathUtils.degToRad(camera.fov) / 2)) * 1.16;
-        const dir = new THREE.Vector3(0.58, 0.34, -0.74).normalize();
-        camera.position.copy(center).addScaledVector(dir, dist);
-        camera.near = Math.max(0.05, dist - radius * 2.5);
-        camera.far = dist + radius * 5;
-        camera.updateProjectionMatrix();
-        camera.lookAt(center.x, center.y - size.y * 0.04, center.z);
+        // Certains packs (la Supra) embarquent une grande dalle plate au sol
+        // (« under lighting ») : au showroom elle se lit comme un socle noir
+        // sous la voiture. On masque les surfaces plates plus larges que la
+        // caisse et posées à son niveau le plus bas, sans toucher au reste.
+        const whole = new THREE.Box3().setFromObject(root);
+        const wholeSize = whole.getSize(new THREE.Vector3());
+        root.traverse((node) => {
+          if (!node.isMesh) return;
+          const box = new THREE.Box3().setFromObject(node);
+          const size = box.getSize(new THREE.Vector3());
+          const flat = size.y < Math.max(size.x, size.z) * 0.02;
+          if (
+            flat &&
+            size.x > wholeSize.x * 0.8 &&
+            size.z > wholeSize.z * 0.8 &&
+            box.min.y < whole.min.y + wholeSize.y * 0.05
+          ) {
+            node.visible = false;
+          }
+        });
 
+        // Cadrage sur la boîte visible, projetée dans le repère de la caméra :
+        // la sphère englobante laissait la voiture au tiers de l'image.
+        const box = new THREE.Box3();
+        root.traverse((node) => {
+          if (node.isMesh && node.visible) box.expandByObject(node);
+        });
+        const center = box.getCenter(new THREE.Vector3());
+        const dir = new THREE.Vector3(0.58, 0.34, -0.74).normalize();
+        const forward = dir.clone().negate();
+        const right = new THREE.Vector3().crossVectors(forward, new THREE.Vector3(0, 1, 0)).normalize();
+        const camUp = new THREE.Vector3().crossVectors(right, forward).normalize();
+        let halfWidth = 0;
+        let halfHeight = 0;
+        let depth = 0;
+        for (const x of [box.min.x, box.max.x]) {
+          for (const y of [box.min.y, box.max.y]) {
+            for (const z of [box.min.z, box.max.z]) {
+              const corner = new THREE.Vector3(x, y, z).sub(center);
+              halfWidth = Math.max(halfWidth, Math.abs(corner.dot(right)));
+              halfHeight = Math.max(halfHeight, Math.abs(corner.dot(camUp)));
+              depth = Math.max(depth, corner.dot(dir));
+            }
+          }
+        }
+        const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
+        const dist =
+          Math.max(halfHeight / tan, halfWidth / (tan * (W / H))) * 1.06 + depth;
+        camera.position.copy(center).addScaledVector(dir, dist);
+        camera.near = Math.max(0.05, dist - depth - 2);
+        camera.far = dist + depth + 10;
+        camera.updateProjectionMatrix();
+        camera.lookAt(center);
+
+        const size = box.getSize(new THREE.Vector3());
         shadow = new THREE.Mesh(
           new THREE.PlaneGeometry(size.x * 2.1, size.z * 1.5),
           new THREE.MeshBasicMaterial({

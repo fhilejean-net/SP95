@@ -2293,7 +2293,7 @@ body.touch .touch-hint { display: inline; }
   align-items: center;
   justify-content: center;
   min-width: 0;
-  min-height: 250px;
+  min-height: 300px;
   border-radius: 18px;
   border: 1px solid var(--line);
   overflow: hidden;
@@ -2310,9 +2310,11 @@ body.touch .touch-hint { display: inline; }
 .showroom-image {
   width: 100%;
   height: 100%;
-  max-height: 320px;
+  max-height: 380px;
   object-fit: contain;
-  padding: 10px 52px 4px;
+  /* Les flèches font 40 px : la photo peut passer dessous, elle est cadrée
+     au plus près de la voiture. */
+  padding: 4px 26px 0;
   user-select: none;
   pointer-events: none;
   filter: drop-shadow(0 24px 26px rgba(0, 0, 0, 0.5));
