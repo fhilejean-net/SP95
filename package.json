@@ -18,6 +18,7 @@
     "factory:ideas": "node --env-file-if-exists=.env factory/cli.mjs ideas",
     "factory:test": "node --test factory/test/*.test.mjs",
     "models:prep": "node scripts/prep-models.mjs",
+    "cars:thumbs": "node --experimental-strip-types scripts/car-thumbs.mjs",
     "models:verify": "node --experimental-strip-types scripts/verify-models.mjs",
     "car:analyze": "node --experimental-strip-types scripts/analyze-car.mjs",
     "physics:probe": "node scripts/probe-drift.ts",

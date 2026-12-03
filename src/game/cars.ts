@@ -707,6 +707,14 @@ export const CARS: CarDef[] = [
 
 export const DEFAULT_CAR: CarId = 'aventador';
 
+/**
+ * Vignette studio du carrousel, rendue depuis le GLB par
+ * `scripts/car-thumbs.mjs` : le showroom n'a ainsi aucune géométrie à charger.
+ */
+export function carThumb(id: CarId): string {
+  return `${import.meta.env.BASE_URL}cars/${id}.webp`;
+}
+
 const STORAGE_KEY = 'sp95.car';
 
 export function findCar(id: string | null): CarDef {

@@ -29,6 +29,7 @@
         <p class="eyebrow">Simulation de conduite</p>
         <h1 class="logo">SP95</h1>
         <p class="tagline">16 voitures &amp; un supermotard — showroom, atelier, chrono</p>
+        <p class="menu-vehicle"><span>Garage</span><b id="menu-vehicle">Aventador LP700-4</b></p>
         <div class="menu-actions">
           <section class="menu-group">
             <h3>Rouler</h3>
@@ -195,7 +196,7 @@
           </section>
           <section class="pause-col">
             <h3>Véhicule</h3>
-            <button id="btn-pause-cars" class="pause-item">Showroom<small>choisir</small></button>
+            <button id="btn-pause-cars" class="pause-item">Voitures<small id="pause-car-name">showroom</small></button>
             <button id="btn-pause-garage" class="pause-item">Atelier<small>pièces</small></button>
             <button id="btn-pause-moto" class="pause-item">Moto<small>supermotard</small></button>
           </section>
@@ -250,23 +251,39 @@
             <p class="eyebrow">Showroom</p>
             <h2 class="logo small">Voitures</h2>
           </div>
-          <p class="showroom-sub">
-            Une carte = une voiture ·
-            <span class="keys-hint"><b>flèches</b> pour parcourir · <b>Entrée</b> pour conduire</span>
-            <span class="touch-hint">touchez une carte pour l'essayer</span>
-          </p>
-        </div>
-        <div class="showroom-body">
-          <div class="showroom-detail showroom-sheet" id="showroom-detail"></div>
-          <div class="showroom-list-col">
-            <div class="showroom-list-head"><span>Le parc</span><span id="showroom-count">16 modèles</span></div>
-            <div class="showroom-list" id="showroom-list"></div>
+          <div class="showroom-tools">
+            <span id="showroom-count" class="showroom-counter">1 / 16</span>
+            <button id="btn-showroom-close" class="showroom-x" type="button" aria-label="Fermer le showroom">✕</button>
           </div>
         </div>
+
+        <div class="showroom-body">
+          <div class="showroom-stage" id="showroom-stage">
+            <button id="btn-showroom-prev" class="showroom-arrow prev" type="button" aria-label="Voiture précédente">‹</button>
+            <figure class="showroom-hero">
+              <img id="showroom-image" class="showroom-image" alt="" draggable="false" />
+              <figcaption class="showroom-badge" id="showroom-badge">Au volant</figcaption>
+            </figure>
+            <button id="btn-showroom-next" class="showroom-arrow next" type="button" aria-label="Voiture suivante">›</button>
+          </div>
+
+          <div class="showroom-sheet">
+            <p class="eyebrow" id="showroom-tag">Aperçu</p>
+            <h3 class="showroom-name" id="showroom-name">Aventador LP700-4</h3>
+            <p class="showroom-sub" id="showroom-origin">SP95</p>
+            <p class="showroom-sub" id="showroom-detail"></p>
+            <div class="showroom-stats" id="showroom-stats"></div>
+            <p class="showroom-drive" id="showroom-drive"></p>
+          </div>
+        </div>
+
+        <div class="showroom-strip" id="showroom-list" role="listbox" aria-label="Le parc"></div>
+
         <div class="showroom-foot">
-          <button id="btn-showroom-pick">Prendre au garage</button>
+          <p class="showroom-hint keys-hint"><b>←</b> <b>→</b> parcourir · <b>Entrée</b> conduire</p>
+          <p class="showroom-hint touch-hint">glissez la photo pour parcourir</p>
+          <button id="btn-showroom-pick">Mettre au garage</button>
           <button id="btn-showroom-drive" class="primary">Conduire cette voiture</button>
-          <button id="btn-showroom-close">Fermer</button>
         </div>
       </div>
     </div>
@@ -279,6 +296,10 @@
           Choisis l’ambiance de l’image. Les profils couleur tiennent en une seule passe plein écran ;
           <b>Nature</b> la désactive complètement pour le budget maximal.
         </p>
+        <div class="graphics-preview" id="graphics-preview" data-preset="nature" aria-hidden="true">
+          <img id="graphics-preview-img" alt="" />
+          <span class="graphics-preview-tag" id="graphics-preview-label">Nature</span>
+        </div>
         <div id="graphics-options" class="graphics-options"></div>
         <p id="graphics-note" class="graphics-note"></p>
         <div class="graphics-foot">

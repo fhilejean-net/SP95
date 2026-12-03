@@ -12,10 +12,14 @@ export type ShaderPresetId = 'nature' | 'cinema' | 'vif';
 export interface ShaderGrade {
   contrast: number;
   saturation: number;
-  /** Équilibre chaud, en espace d'affichage (0 = neutre). */
+  /** Chaleur des hautes lumières, en espace d'affichage (0 = neutre). */
   warmth: number;
+  /** Froideur des ombres (0 = neutre). Le contraste des teintes fait le look. */
+  shadowTint: number;
   vignette: number;
   grain: number;
+  /** Courbe en S qui densifie les noirs (0 = linéaire). */
+  crush: number;
 }
 
 export interface ShaderPreset {
@@ -38,27 +42,31 @@ export const SHADER_PRESETS: readonly ShaderPreset[] = [
   {
     id: 'cinema',
     label: 'Cinéma',
-    detail: 'Chaleur, contraste et vignette, avec un grain fin.',
+    detail: 'Ombres froides, hautes lumières chaudes, contraste marqué et grain fin.',
     cost: '1 passe · léger',
     grade: {
-      contrast: 1.07,
-      saturation: 1.08,
-      warmth: 0.018,
-      vignette: 0.24,
-      grain: 0.012,
+      contrast: 1.18,
+      saturation: 1.16,
+      warmth: 0.09,
+      shadowTint: 0.4,
+      vignette: 0.4,
+      grain: 0.028,
+      crush: 0.2,
     },
   },
   {
     id: 'vif',
     label: 'Vif',
-    detail: 'Couleurs franches et contraste net, sans grain.',
+    detail: 'Couleurs franches, noirs denses et contraste net, sans grain.',
     cost: '1 passe · léger',
     grade: {
-      contrast: 1.11,
-      saturation: 1.18,
-      warmth: 0.004,
+      contrast: 1.3,
+      saturation: 1.45,
+      warmth: 0.02,
+      shadowTint: 0.08,
       vignette: 0.1,
       grain: 0,
+      crush: 0.14,
     },
   },
 ];

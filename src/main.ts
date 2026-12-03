@@ -71,7 +71,7 @@ import { createSparks } from './render/sparks.ts';
 import { createTireSmoke } from './render/tireSmoke.ts';
 import { loadCarVisual } from './render/carModel.ts';
 import { buildPitProps } from './render/pitProps.ts';
-import { CARS, findCar, loadCarId, saveCarId, type CarDef, type CarId } from './game/cars.ts';
+import { CARS, carThumb, findCar, loadCarId, saveCarId, type CarDef, type CarId } from './game/cars.ts';
 import { QualityGovernor } from './render/quality.ts';
 import { GraphicsPanel } from './game/graphicsPanel.ts';
 import {
@@ -1030,6 +1030,7 @@ async function boot() {
     lowFx,
     (id) => selectShader(id),
     () => closeGraphics(),
+    () => carThumb(carDef.id),
   );
   // Au chargement, on applique le profil mémorisé sans le réécrire : une URL
   // `?shader=` reste une simple vue de contrôle, pas un nouveau réglage.
@@ -1707,6 +1708,14 @@ async function boot() {
     panelReturn = null;
   }
 
+  /** Le nom de la voiture au volant, rappelé dans le menu et la pause. */
+  function syncCarLabels(): void {
+    document.getElementById('menu-vehicle')!.textContent = carDef.label;
+    document.getElementById('pause-car-name')!.textContent = carDef.label;
+  }
+
+  syncCarLabels();
+
   const garage = new Garage(setup, bikeSetup, carDef, applySetup, applyBikeSetup, () =>
     closePanel(),
   );
@@ -1746,6 +1755,7 @@ async function boot() {
     carIsModel = true;
     carDef = def;
     saveCarId(def.id);
+    syncCarLabels();
     scene.add(car.group);
     if (ridingBike) leaveBike();
     car.group.visible = true;

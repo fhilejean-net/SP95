@@ -180,6 +180,8 @@ try {
   );
   check('the showroom lists the whole garage', cards >= 11, `${cards} cartes`);
   await page.click('#showroom-list .car-card[data-car="i20n"]');
+  // Le carrousel ne charge plus le GLB au survol : le bouton décide.
+  await page.click('#btn-showroom-pick');
   const swapped = await waitFor(
     () =>
       window.__sp95.car === 'i20n' &&
@@ -203,6 +205,7 @@ try {
     `${rallyBase.toFixed(3)} m`,
   );
   await page.click('#showroom-list .car-card[data-car="aventador"]');
+  await page.click('#btn-showroom-pick');
   await waitFor(() => window.__sp95.car === 'aventador', 60_000);
   await page.click('#btn-showroom-close');
 
@@ -498,6 +501,7 @@ try {
   await page.click('#btn-pause-cars');
   await page.waitForTimeout(400);
   await page.click('#showroom-list .car-card[data-car="rx7"]');
+  await page.click('#btn-showroom-pick');
   const backInCar = await waitFor(
     () => window.__sp95.vehicleKind === 'car' && window.__sp95.car === 'rx7',
     60_000,

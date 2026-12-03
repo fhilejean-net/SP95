@@ -14,6 +14,9 @@ export class GraphicsPanel {
   private overlay = el('graphics');
   private list = el('graphics-options');
   private note = el('graphics-note');
+  private preview = el('graphics-preview');
+  private previewImage: HTMLImageElement = el('graphics-preview-img') as HTMLImageElement;
+  private previewLabel = el('graphics-preview-label');
   private buttons = new Map<ShaderPresetId, HTMLButtonElement>();
 
   constructor(
@@ -21,6 +24,8 @@ export class GraphicsPanel {
     private readonly disabled: boolean,
     private readonly onChange: (id: ShaderPresetId) => void,
     private readonly onClose: (() => void) | null = null,
+    /** Image de la voiture au volant : l'aperçu suit le réglage en direct. */
+    private readonly carPreview: () => string | null = () => null,
   ) {
     for (const preset of SHADER_PRESETS) {
       const button = document.createElement('button');
@@ -59,6 +64,10 @@ export class GraphicsPanel {
       else this.close();
     });
 
+    this.previewImage.addEventListener('error', () => {
+      this.preview.classList.add('missing');
+    });
+    this.refreshPreview();
     this.sync(this.active);
   }
 
@@ -67,6 +76,7 @@ export class GraphicsPanel {
   }
 
   open(active: ShaderPresetId = this.active): void {
+    this.refreshPreview();
     this.sync(active);
     this.overlay.classList.remove('hidden');
   }
@@ -82,8 +92,30 @@ export class GraphicsPanel {
       button.classList.toggle('selected', selected);
       button.setAttribute('aria-pressed', String(selected));
     }
+    const preset = SHADER_PRESETS.find((entry) => entry.id === active);
+    this.preview.dataset.preset = active;
+    this.previewImage.style.filter = PREVIEW_FILTERS[active];
+    this.previewLabel.textContent = preset?.label ?? '';
     this.note.textContent = this.disabled
       ? 'Mode performance actif : les shaders restent désactivés.'
       : 'Un seul passage plein écran, sans bloom ni flou de profondeur. Nature le désactive.';
   }
+
+  /** L'aperçu est une photo de la voiture au volant, filtrée comme la scène. */
+  private refreshPreview(): void {
+    const source = this.carPreview();
+    if (!source) {
+      this.preview.classList.add('missing');
+      return;
+    }
+    this.preview.classList.remove('missing');
+    if (this.previewImage.getAttribute('src') !== source) this.previewImage.src = source;
+  }
 }
+
+/** Approximation CSS du grade, pour montrer l'écart sans rendre la scène. */
+const PREVIEW_FILTERS: Record<ShaderPresetId, string> = {
+  nature: 'none',
+  cinema: 'contrast(1.18) saturate(1.16) sepia(0.12) brightness(0.97)',
+  vif: 'contrast(1.3) saturate(1.45) brightness(1.03)',
+};
