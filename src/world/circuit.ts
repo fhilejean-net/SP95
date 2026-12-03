@@ -397,13 +397,21 @@ export async function buildCircuit(
   // pour que l'asphalte gagne là où les deux se recouvrent. Avant, seule la
   // première existait : herbe et vibreurs n'avaient aucune collision et la
   // voiture tombait dans le décor du dessous.
+  // Collet nul : la trame s'arrête au bord de l'asphalte. Avec neuf mètres de
+  // collet, les roues roulaient sur une chaussée *invisible* posée sur l'herbe :
+  // la voiture flottait sur le bas-côté et le moindre défaut du raccord se
+  // sentait comme une bosse. Les quads de bord dont un coin manque sont
+  // enfoncés sous l'herbe (`filledDrop`) au lieu de déborder.
   const road = buildRoadSurface(
     asphaltMeshes.filter((mesh) => TRACK_IMAGES.test(nameOf(mesh))),
-    3,
+    0,
+    0.35,
   );
-  // La même plaque sans collet : elle sert à mesurer ce qui flotte *au-dessus de
-  // la chaussée*. Avec le collet, le nettoyage prenait les neuf mètres de bord
-  // pour la piste et retirait les barrières, panneaux et arbres du bas-côté.
+  // La même plaque sans enfoncement des quads de bord : elle garde la cote de
+  // l'asphalte à sa périphérie. Elle sert à mesurer ce qui flotte *au-dessus de
+  // la chaussée* — avec un collet large, le nettoyage prenait les neuf mètres de
+  // bord pour la piste et retirait barrières, panneaux et arbres du bas-côté —
+  // et de cote de référence pour clamper le collet d'herbe sous la piste.
   const roadCore = buildRoadSurface(
     asphaltMeshes.filter((mesh) => TRACK_IMAGES.test(nameOf(mesh))),
     0,
@@ -826,7 +834,7 @@ export async function buildCircuit(
     if (model === null) return null;
     // Le maximum de la case peut être le tablier du croisement ou un toit :
     // une surface au-dessus de ce qui interroge n'est pas son sol.
-    if (reference !== undefined && model > reference + 0.1) return null;
+    if (reference !== undefined && model > reference + 0.05) return null;
     return model;
   };
 
@@ -951,7 +959,9 @@ export async function buildCircuit(
   // sous son niveau : le bas-côté reste plat jusqu'au gravier, puis reprend le
   // relief naturel au-delà du collet.
   for (let i = 0; i < offTrack.vertices.length; i += 3) {
-    const level = roadQuery(offTrack.vertices[i], offTrack.vertices[i + 2]);
+    // Le collet sans enfoncement (`roadCore`) : la cote de référence du bord,
+    // pas celle des quads de bord déjà rabaissés sous l'herbe.
+    const level = phantomQuery(offTrack.vertices[i], offTrack.vertices[i + 2]);
     if (level === null) continue;
     const cap = level - 0.12;
     if (offTrack.vertices[i + 1] > cap) offTrack.vertices[i + 1] = cap;

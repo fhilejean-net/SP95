@@ -467,7 +467,11 @@ export class Bike {
       // en bord d'herbe, la surface du modèle remontait au-dessus du pneu et la
       // moto était recalée vers le haut d'un coup.
       if (reach < 0 && !lifted) {
-        const floor = this.floorAt ? this.floorAt(mountWorld.x, mountWorld.z, mountWorld.y) : null;
+        // Bas du pneu, pas le moyeu : le filet ne doit jamais soulever la roue
+        // au-dessus de son point de contact (voir le commentaire côté voiture).
+        const floor = this.floorAt
+          ? this.floorAt(mountWorld.x, mountWorld.z, mountWorld.y - wheel.radius)
+          : null;
         if (floor !== null) {
           const drop = mountWorld.y - floor;
           if (drop >= 0 && drop <= this.maxLength + wheel.radius) {

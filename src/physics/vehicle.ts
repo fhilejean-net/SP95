@@ -704,7 +704,13 @@ export class Vehicle {
         // voiture s'envolait.
         // La cote est demandée *sous le moyeu* : sous le pont, la roue doit lire
         // le tablier bas et non celui qui passe sept mètres au-dessus.
-        const floor = this.floorAt ? this.floorAt(mountWorld.x, mountWorld.z, mountWorld.y) : null;
+        // La référence est le *bas* du pneu, pas le moyeu : le filet ne doit
+        // jamais soulever la roue au-dessus de son point de contact. Avec le
+        // moyeu, une case du modèle plus haute que l'asphalte (vibreur, talus)
+        // passait pour un sol et la voiture montait sur un appui invisible.
+        const floor = this.floorAt
+          ? this.floorAt(mountWorld.x, mountWorld.z, mountWorld.y - wheel.radius)
+          : null;
         if (floor !== null) {
           const drop = mountWorld.y - floor;
           if (drop >= 0 && drop <= maxRay) {

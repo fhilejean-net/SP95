@@ -85,7 +85,11 @@ function median(values: number[]): number {
   return values[values.length >> 1];
 }
 
-export function buildRoadSurface(meshes: THREE.Mesh[], collar = 0): RoadSurface {
+export function buildRoadSurface(
+  meshes: THREE.Mesh[],
+  collar = 0,
+  filledDrop = 0,
+): RoadSurface {
   const point = new THREE.Vector3();
   const xs: number[] = [];
   const ys: number[] = [];
@@ -160,6 +164,8 @@ export function buildRoadSurface(meshes: THREE.Mesh[], collar = 0): RoadSurface 
 
   const vertices: number[] = [];
   const indices: number[] = [];
+  /** Coins fabriqués hors asphalte : ils seront enfoncés sous l'herbe. */
+  const filledVertices = new Set<number>();
   let maxGrade = 0;
   let dropped = 0;
   let decks = 0;
@@ -335,7 +341,8 @@ export function buildRoadSurface(meshes: THREE.Mesh[], collar = 0): RoadSurface 
       if (known < 3) continue;
       const fill = sum / known;
       for (const corner of grid) {
-        const height = smoothed.get(corner.key) ?? fill;
+        const sampled = smoothed.get(corner.key);
+        const height = sampled ?? fill;
         const id = vertexOf.get(corner.key);
         if (id !== undefined) {
           corners.push({ vertex: id, height });
@@ -344,6 +351,10 @@ export function buildRoadSurface(meshes: THREE.Mesh[], collar = 0): RoadSurface 
         const vertex = vertices.length / 3;
         vertexOf.set(corner.key, vertex);
         vertices.push(corner.x, height, corner.z);
+        // Avec un collet nul, un coin sans cote est forcément *hors* de
+        // l'asphalte : on l'enfonce plus bas que l'herbe pour que le quads de
+        // bord ne forme pas une chaussée invisible au-dessus du bas-côté.
+        if (sampled === undefined) filledVertices.add(vertex);
         corners.push({ vertex, height });
       }
       const heights = corners.map((corner) => corner.height);
@@ -364,6 +375,10 @@ export function buildRoadSurface(meshes: THREE.Mesh[], collar = 0): RoadSurface 
         if (grade > maxGrade) maxGrade = grade;
       }
     }
+  }
+
+  if (filledDrop > 0) {
+    for (const vertex of filledVertices) vertices[vertex * 3 + 1] -= filledDrop;
   }
 
   return {
