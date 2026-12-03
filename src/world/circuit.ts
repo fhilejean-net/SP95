@@ -131,6 +131,17 @@ const HIDDEN_PRIMITIVES = new Set([
 /** Groupes de collision du terrain : les pneus mordent, la coque ignore. */
 const GROUND_GROUP = (GROUP_GROUND << 16) | 0xffff;
 
+/**
+ * Hauteur du bas-côté sous le bord de l'asphalte, en mètres. La surface
+ * hors-piste est une trame de collision distincte : elle doit passer *sous* la
+ * piste là où les deux se recouvrent, sinon la roue peut lire l'herbe au-dessus
+ * du bitume au raccord. Deux centimètres suffisent — un vrai bord d'asphalte a
+ * cet ordre d'épaisseur. La marge précédente (12 cm de couronne + 6 cm
+ * d'enfoncement, soit 18 cm) faisait une marche que la roue extérieure prenait
+ * en pleine sortie de virage : la caisse sautait à chaque fois qu'on élargissait.
+ */
+const VERGE_SEAM_DROP = 0.02;
+
 /** Pose du départ sur la ligne droite des stands, en repère du modèle. */
 const START_LOCAL = { x: 500, z: 430, heading: Math.PI };
 
@@ -160,6 +171,26 @@ export function trackUv(x: number, z: number, tile: number): [number, number] {
 export function fadeGround(plate: number, base: number, distance: number): number {
   const t = Math.min(1, Math.max(0, distance) / CIRCUIT_FADE);
   return plate * (1 - t) + base * t;
+}
+
+/** Mètres à plat autour de la piste, puis pente maximale de la zone d'élargissement. */
+export const VERGE_FLAT = 4;
+export const VERGE_GRADE = 0.25;
+const VERGE_FADE = 14;
+const VERGE_FADE_SPAN = 4;
+
+/**
+ * Cote d'un sommet du bas-côté, bornée par une pente maximale depuis le bord de
+ * l'asphalte. À moins de `VERGE_FLAT` mètres la surface est plate, au niveau du
+ * bord ; au-delà elle ne peut monter ou descendre que de `VERGE_GRADE`, puis
+ * retrouve le relief du modèle entre 10 et 14 m. Un talus ne peut donc plus
+ * former de marche au ras de la piste, et une vraie colline reste une colline.
+ */
+export function vergeHeight(y: number, level: number, distance: number): number {
+  const allowed = Math.max(0, distance - VERGE_FLAT) * VERGE_GRADE + VERGE_SEAM_DROP;
+  const clamped = Math.min(level + allowed, Math.max(level - allowed, y));
+  const keep = Math.min(1, Math.max(0, (VERGE_FADE - distance) / VERGE_FADE_SPAN));
+  return y + (clamped - y) * keep;
 }
 
 export interface CircuitHandles {
@@ -417,6 +448,17 @@ export async function buildCircuit(
     0,
   );
   const phantomQuery = createRoadQuery(roadCore);
+  // Référence du raccord : la même plaque avec une case de collet, pour
+  // connaître la cote de l'asphalte jusqu'à trois mètres *hors* de la piste. Le
+  // nœud de piste le plus proche peut être trois mètres plus haut sur une pente
+  // à 10 %, et la couronne prenait alors cette cote-là : il restait une marche
+  // de trente centimètres au bord. La plaque à collet, elle, prolonge la cote
+  // exacte du bord, sans pente inventée.
+  const roadApron = buildRoadSurface(
+    asphaltMeshes.filter((mesh) => TRACK_IMAGES.test(nameOf(mesh))),
+    1,
+  );
+  const apronQuery = createRoadQuery(roadApron);
   const roadQuery = createRoadQuery(road);
   console.log(
     `Piste : ${road.triangles} triangles lissés sur ${road.decks} tabliers, pente max ` +
@@ -963,16 +1005,22 @@ export async function buildCircuit(
     // pas celle des quads de bord déjà rabaissés sous l'herbe.
     const level = phantomQuery(offTrack.vertices[i], offTrack.vertices[i + 2]);
     if (level === null) continue;
-    const cap = level - 0.12;
+    const cap = level - VERGE_SEAM_DROP;
     if (offTrack.vertices[i + 1] > cap) offTrack.vertices[i + 1] = cap;
   }
 
-  // Couronne de bas-côté : la trame d'herbe est lissée sur des cases de 3 m,
-  // mais elle garde les vibreurs et les bosses du modèle, jusqu'à 50 cm de
-  // haut à six mètres de l'asphalte. Les roues extérieures les prenaient en
-  // plein virage et la caisse décollait. On fond la cote de chaque sommet vers
-  // celle de l'asphalte le plus proche sur dix mètres. Les écarts de plus d'un
-  // mètre sont laissés intacts : c'est un vrai talus, pas une bosse.
+  // Zone d'élargissement : la trame d'herbe est lissée sur des cases de 3 m,
+  // mais elle garde les vibreurs et les bosses du modèle, et surtout les talus
+  // qui bordent la piste. Les roues extérieures les prenaient en pleine sortie
+  // de virage : la caisse sautait ou butait sur un mur d'herbe.
+  //
+  // On ne fond plus la cote vers l'asphalte avec un garde-fou « écart > 1 m » :
+  // ce garde-fou laissait justement passer les pires marches (1,4 m au bord,
+  // mesurées au banc). La zone d'élargissement est maintenant bornée par une
+  // *pente* : à plat sur les premiers mètres, puis 25 % au maximum depuis la
+  // cote du bord, et retour progressif au relief du modèle au-delà de 10 m.
+  // Aucun talus ne peut donc plus former de mur au ras de l'asphalte, et une
+  // vraie colline reste une colline à quinze mètres.
   {
     const CELL = 12;
     const REACH = 12;
@@ -1010,16 +1058,14 @@ export async function buildCircuit(
         }
       }
       if (best < 0) continue;
-      const level = nodes[best + 1] - 0.12;
-      const diff = y - level;
-      // Un talus, une falaise ou le tablier d'un pont ne sont pas des bosses.
-      if (Math.abs(diff) > 1) continue;
-      const t = Math.min(1, Math.max(0, (Math.sqrt(bestSq) - 2) / 8));
-      const blend = t * t * (3 - 2 * t);
-      offTrack.vertices[i + 1] = level + diff * blend;
+      // La cote du bord, prolongée par le collet quand il couvre le point ; le
+      // nœud le plus proche ne sert que de repli au-delà du collet.
+      const apron = apronQuery(x, z);
+      const level = apron ?? nodes[best + 1];
+      offTrack.vertices[i + 1] = vergeHeight(y, level, Math.sqrt(bestSq));
     }
   }
-  const offTrackTriangles = appendFlatRoad(offTrack, GROUND_GROUP, 0.06);
+  const offTrackTriangles = appendFlatRoad(offTrack, GROUND_GROUP, VERGE_SEAM_DROP);
   console.log(
     `Circuit : sol hors piste ${offTrackTriangles} triangles d'herbe et de gravier ` +
       `(${offTrack.decks} tabliers, pente max ${offTrack.maxGrade.toFixed(1)} %)`,
