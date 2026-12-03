@@ -656,9 +656,14 @@ export class Vehicle {
     // first gear the reflected inertia is worth about a tonne of extra mass, so
     // charging it to the wheels during a launch was what made every car feel
     // gutless below 40 km/h.
-    const reflected = drive.shifting
-      ? 0
-      : ENGINE_INERTIA * totalRatio * totalRatio * (1 - drive.clutchSlip);
+    // Un premier rapport très court reflète le volant comme une masse énorme à
+    // la roue : le kart (26:1, roue de 0,139 m) traînait 7,8 tonnes et
+    // plafonnait à 17 km/h. On borne ce que le volant ajoute à 70 % de
+    // l'inertie `m·r²` que la caisse oppose déjà à sa roue. Toutes les autres
+    // voitures (rapport total ≤ 15,9) restent sous ce plafond et ne changent pas.
+    const reflectedRaw = ENGINE_INERTIA * totalRatio * totalRatio * (1 - drive.clutchSlip);
+    const reflectedCap = this.spec.mass * this.spec.wheelRadius * this.spec.wheelRadius * 0.7;
+    const reflected = drive.shifting ? 0 : Math.min(reflectedRaw, reflectedCap);
     // The flywheel is shared by both wheels of an axle: charging the whole
     // reflected inertia to each wheel doubled the rotating mass the car had to
     // drag, which is why first gear still felt flat after the launch fix.
