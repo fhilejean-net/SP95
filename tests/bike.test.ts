@@ -10,6 +10,7 @@ import {
   balanceAngle,
   holdTarget,
   leanFor,
+  leanGripFactor,
   stoppieTarget,
   wheelieAcceleration,
   type WheelieGeometry,
@@ -157,6 +158,44 @@ test('lean follows the yaw rate and is capped', () => {
   assert.ok(leanFor(20, -0.4, 0.9) > 0);
   assert.equal(leanFor(0, -1, 0.9), 0);
   assert.ok(Math.abs(leanFor(40, -3, 0.9)) <= 0.9);
+});
+
+test('leaning costs grip, and the bike does not snap onto its side', async () => {
+  // Cercle de frottement : à l'angle maximum il ne reste que ~72 % du grip.
+  assert.equal(leanGripFactor(0, 0.9), 1);
+  assert.ok(leanGripFactor(0.45, 0.9) < 0.98);
+  assert.ok(leanGripFactor(0.9, 0.9) < 0.75);
+  assert.ok(Math.abs(leanGripFactor(-0.9, 0.9) - leanGripFactor(0.9, 0.9)) < 1e-9);
+
+  await RAPIER.init();
+  const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
+  world.timestep = 1 / 120;
+  const ground = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
+  world.createCollider(
+    RAPIER.ColliderDesc.cuboid(600, 0.5, 600).setTranslation(0, -0.5, 0),
+    ground,
+  );
+  const spec = SUPERMOTARD.spec;
+  const bike = new Bike(world, { x: 0, y: spec.cgHeight, z: 0, heading: 0 }, spec);
+  const input: VehicleInput = { ...NEUTRAL_INPUT };
+  const step = (count: number) => {
+    for (let i = 0; i < count; i++) {
+      bike.step(1 / 120, input, world);
+      world.step();
+    }
+  };
+
+  step(120);
+  input.throttle = 1;
+  step(420);
+  // Un quart de seconde après le coup de guidon, la moto est engagée mais pas
+  // encore couchée : c'est la mise sur l'angle progressive.
+  input.steer = 1;
+  step(30);
+  assert.ok(bike.lean > 0.05, `la moto doit commencer à se pencher, ${bike.lean.toFixed(2)}`);
+  assert.ok(bike.lean < 0.5, `la mise sur l'angle est trop brutale, ${bike.lean.toFixed(2)}`);
+  step(300);
+  assert.ok(bike.lean > 0.55, `la moto doit finir sur l'angle, ${bike.lean.toFixed(2)}`);
 });
 
 test('the bike backs up at walking pace when the brake is held at a standstill', async () => {
@@ -397,6 +436,46 @@ test('hard straight braking lifts the rear wheel, releasing the brake puts it ba
   input.brake = 0;
   step(300);
   assert.ok(Math.abs(bike.pitch) < 0.05, `la moto doit se redresser, pitch ${bike.pitch.toFixed(2)}`);
+});
+
+test('turning the bars during a stoppie pivots the bike and drops the tail', async () => {
+  await RAPIER.init();
+  const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
+  world.timestep = 1 / 120;
+  const ground = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
+  world.createCollider(
+    RAPIER.ColliderDesc.cuboid(600, 0.5, 600).setTranslation(0, -0.5, 0),
+    ground,
+  );
+  const spec = SUPERMOTARD.spec;
+  const bike = new Bike(world, { x: 0, y: spec.cgHeight, z: 0, heading: 0 }, spec);
+  const input: VehicleInput = { ...NEUTRAL_INPUT };
+  const step = (count: number) => {
+    for (let i = 0; i < count; i++) {
+      bike.step(1 / 120, input, world);
+      world.step();
+    }
+  };
+
+  step(120);
+  input.throttle = 1;
+  step(420);
+  input.throttle = 0;
+  input.brake = 1;
+  step(75);
+  const pitched = bike.pitch;
+  assert.ok(pitched < -0.3, `il faut d'abord être en stoppie, pitch ${pitched.toFixed(2)}`);
+
+  // La roue arrière est en l'air : braquer fait pivoter la moto sur l'avant et
+  // l'angle se referme (l'avant n'a plus de réserve latérale).
+  input.steer = 0.6;
+  step(45);
+  assert.ok(Math.abs(bike.yawRate) > 0.5, `le guidon doit faire pivoter la moto, yaw ${bike.yawRate.toFixed(2)}`);
+  assert.ok(
+    bike.pitch > pitched + 0.15,
+    `le stoppie doit se refermer, ${pitched.toFixed(2)} -> ${bike.pitch.toFixed(2)}`,
+  );
+  assert.equal(bike.telemetryState.looped, false);
 });
 
 test('braking while turning does not lift the rear wheel', async () => {

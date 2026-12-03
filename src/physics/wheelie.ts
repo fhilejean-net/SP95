@@ -83,11 +83,11 @@ export const HOLD_HIGH = 1.28;
 const LEAN_LIFT = 0.04;
 
 /**
- * Maximum nose-down angle of a stoppie, radians (~24°). The rear tire leaves
+ * Maximum nose-down angle of a stoppie, radians (~31°). The rear tire leaves
  * the ground when the front brake bites hard enough in a straight line; past
  * this the rider would go over the bars.
  */
-export const STOPPIE_ANGLE = 0.42;
+export const STOPPIE_ANGLE = 0.55;
 
 /** Gravity, m/s². */
 const G = 9.81;
@@ -179,8 +179,21 @@ export function stoppieTarget(
 ): number {
   const bite = Math.max(0, Math.min(1, (brake - 0.55) / 0.45));
   const rolling = Math.max(0, Math.min(1, (Math.abs(speed) - 5) / 14));
-  const straight = Math.max(0, 1 - Math.abs(steer) / 0.35);
+  // Braquer ne supprime pas le stoppie d'un coup : le pneu avant garde un peu
+  // d'angle, donc la moto continue de se lever tout en pivotant sur l'avant.
+  const straight = Math.max(0, 1 - Math.min(1, Math.abs(steer) / 0.7));
   return STOPPIE_ANGLE * bite * rolling * straight * Math.max(0, Math.min(1, grip));
+}
+
+/**
+ * How much of its dry grip the bike still has at a given lean angle. A tire
+ * works on a friction circle: the more it uses sideways, the less it has left
+ * for turning and braking. Full lean costs ~28 %, which is what makes the bike
+ * run wide instead of turning on rails.
+ */
+export function leanGripFactor(lean: number, maxLean: number): number {
+  const ratio = Math.min(1, Math.abs(lean) / Math.max(0.01, maxLean));
+  return 1 - 0.28 * ratio * ratio;
 }
 
 /**

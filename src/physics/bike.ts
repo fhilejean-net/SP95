@@ -35,6 +35,7 @@ import {
   LOOP_ANGLE,
   STOPPIE_ANGLE,
   leanFor,
+  leanGripFactor,
   stoppieTarget,
   wheelieAcceleration,
   type WheelieGeometry,
@@ -672,6 +673,10 @@ export class Bike {
     if (this.wheels[1].contact && this.bailTimer <= 0) {
       if (stoppie > 0.02 && this.pitch < 0.04) {
         this.pitchVelocity += ((-stoppie - this.pitch) * 34 - this.pitchVelocity * 10) * dt;
+        // Guidon tourné en stoppie : l'avant décroche et la queue retombe.
+        if (this.pitch < -0.08 && Math.abs(input.steer) > 0.3) {
+          this.pitchVelocity += 4.5 * Math.abs(input.steer) * dt;
+        }
       } else if (this.pitch < 0) {
         this.pitchVelocity += ((0 - this.pitch) * 26 - this.pitchVelocity * 8) * dt;
       } else {
@@ -720,8 +725,10 @@ export class Bike {
       (looseRear ? this.spec.looseGrip : 1);
     // A bike does not slide: it leans. Leaving a margin under the friction
     // limit keeps the slip angles below the peak, so the bike follows the line
-    // the bars ask for instead of drifting wide like a car on cold tires.
-    const maxLateral = muAvg * 9.81 * 0.82;
+    // the bars ask for instead of drifting wide like a car on cold tires. Le
+    // grip baisse avec l'angle : sur l'angle maximum le pneu n'a plus toute son
+    // adhérence latérale, donc la moto élargit au lieu de tourner sur des rails.
+    const maxLateral = muAvg * 9.81 * 0.82 * leanGripFactor(this.lean, this.spec.maxLean);
     const yawGeometric = (-vLong * Math.tan(this.steerAngle)) / this.spec.wheelbase;
     const yawLimit = maxLateral / Math.max(Math.abs(vLong), 4);
     let yawTarget = clamp(yawGeometric, -yawLimit, yawLimit);
@@ -730,12 +737,25 @@ export class Bike {
     // already pointed.
     if (this.pitch > 0.2) yawTarget *= clamp(1 - (this.pitch - 0.2) * 0.9, 0.28, 1);
     if (!this.wheels[0].contact) yawTarget *= 0.6;
+    // Stoppie : la roue arrière est en l'air, le guidon devient le seul
+    // gouvernail. Braquer fait pivoter la moto sur son contact avant, et le
+    // stoppie se referme parce que le pneu avant n'a plus de réserve latérale.
+    if (this.pitch < -0.06) {
+      yawTarget -= input.steer * 1.8 * Math.min(1, Math.abs(vLong) / 14);
+      yawTarget = clamp(yawTarget, -3.6, 3.6);
+    }
     this.yawRate += (yawTarget - this.yawRate) * Math.min(1, dt * 15);
     this.body.setAngvel({ x: 0, y: this.yawRate, z: 0 }, true);
 
     const leanTarget = leanFor(vLong, this.yawRate, this.spec.maxLean);
-    const leanRate = 3.4;
-    this.lean += clamp(leanTarget - this.lean, -leanRate * dt, leanRate * dt);
+    // Le pilote ne couche pas la moto d'un coup : la mise sur l'angle suit une
+    // constante de temps (plus lente à la remise droite), avec un plafond de
+    // vitesse angulaire. Sans ça le moindre coup de guidon faisait sauter la
+    // moto à 60° en deux images.
+    const leanTau = Math.abs(leanTarget) > Math.abs(this.lean) ? 0.3 : 0.45;
+    const leanRate = 1.8;
+    const leanStep = (leanTarget - this.lean) * Math.min(1, dt / leanTau);
+    this.lean += clamp(leanStep, -leanRate * dt, leanRate * dt);
     if (Math.abs(vLong) < 0.5) this.lean *= Math.exp(-dt * 6);
 
     // --- Forces -------------------------------------------------------------
