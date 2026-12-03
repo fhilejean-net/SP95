@@ -46,23 +46,39 @@ export interface WheelieState {
 }
 
 /** Past this the rider is on his back: the wheelie is lost. */
-export const LOOP_ANGLE = 1.52;
+export const LOOP_ANGLE = 1.5;
 
 /**
- * From here the tail unit scrapes the tarmac: a bavette. It sits just above the
- * angle the throttle alone can hold: lean back and keep the gas on to reach it,
- * then brake to come back down.
+ * From here the tail unit touches the tarmac: a bavette. The number plate sits
+ * 0.58 m over the rear axle, so the bike has to be almost vertical before it
+ * grounds; the old 0.9 rad fired while the tail was still a forearm above the
+ * road. Past this angle the tail carries the bike instead of looping it.
  */
-export const BAVETTE_ANGLE = 0.9;
+export const BAVETTE_ANGLE = 1.24;
+
+/**
+ * Raideur du contact de queue, Nm/rad. Un wheeleur de stunt tient le douze
+ * heures sur sa bavette : sans ce rappel, passer le point d'équilibre
+ * (≈ 0,92 rad) ferait partir la moto en looping avant d'atteindre la queue.
+ */
+export const TAIL_STIFFNESS = 18000;
+/** Amortissement du contact de queue, Nm·s/rad. */
+export const TAIL_DAMPING = 2400;
 
 /**
  * Where a closed throttle and full gas put the front, radians. The top of the
  * range is the angle a rider actually rides at on a supermotard: a little past
- * 34°., high enough to read as a wheelie and far enough under the bavette that
+ * 44°, high enough to read as a wheelie and far enough under the bavette that
  * the tail stays off the road unless he pushes for it.
  */
 export const HOLD_LOW = 0.02;
-export const HOLD_HIGH = 0.62;
+export const HOLD_HIGH = 0.78;
+/**
+ * Extra angle the held wheelie button asks for, radians. It takes the bike past
+ * the balance point and onto the tail: 0,78 + 0,54 = 1,32 rad, so the plate
+ * grounds at 1,24 and the rider can hold it there.
+ */
+const LEAN_LIFT = 0.54;
 
 /** Gravity, m/s². */
 const G = 9.81;
@@ -131,12 +147,9 @@ export function holdTarget(throttle: number, brake: number, riderLean = 0): numb
   const t = Math.max(0, Math.min(1, (throttle - 0.1) / 0.9));
   const eased = t * t * (3 - 2 * t);
   const lean = Math.max(0, Math.min(1, riderLean));
-  // Le maximum tient la bavette sans passer le point d'équilibre : un seul
-  // bouton maintenu, gaz au fond, et la queue racle sans partir en boucle.
-  const target =
-    HOLD_LOW +
-    (HOLD_HIGH - HOLD_LOW) * eased +
-    lean * (BAVETTE_ANGLE + 0.01 - HOLD_HIGH);
+  // Le maximum dépasse volontairement le point d'équilibre : un seul bouton
+  // maintenu, gaz au fond, et la queue vient racler le sol au lieu de boucler.
+  const target = HOLD_LOW + (HOLD_HIGH - HOLD_LOW) * eased + lean * LEAN_LIFT;
   return Math.max(0, target - brake * 1.4);
 }
 
@@ -174,8 +187,12 @@ export function wheelieAcceleration(
 
   // While the front tire is loaded it carries the nose: the drive cannot lift
   // it, which is why a bike does not wheelie every time it accelerates. Only
-  // the clutch-up (or a wheelie already in progress) breaks that support.
-  const engaged = pitch > LIFT_ANGLE || pitchVelocity > 0.3;
+  // the clutch-up — or the rider leaning back with the gas on, once moving —
+  // breaks that support. This is what lets one held press raise the bike
+  // instead of needing a second tap after the launch.
+  const leaning = (input.riderLean ?? 0) > 0.55 && input.throttle > 0.5;
+  const engaged =
+    pitch > LIFT_ANGLE || pitchVelocity > 0.3 || (leaning && Math.abs(input.speed) > 2.4);
 
   const target = holdTarget(input.throttle, input.brake, input.riderLean ?? 0);
   const hold = Math.max(0, effectiveGravity(geometry, mass, target));
@@ -186,7 +203,13 @@ export function wheelieAcceleration(
   // even when the front wheel is in the air because the caliper bites the disc.
   const braking = input.brake * mass * G * geometry.cgFromRear * 1.7;
   const damping = RIDER_DAMPING * pitchVelocity;
-  return (lift - gravity - braking - damping) / inertia;
+  // La queue posée sur l'asphalte tient le douze heures : passé l'angle de
+  // contact, le sol repousse la bavette et empêche la boucle. Seule la poignée
+  // de frein peut ramener la moto en arrière.
+  const tail = Math.max(0, pitch - BAVETTE_ANGLE);
+  const tailSupport =
+    tail > 0 ? TAIL_STIFFNESS * tail + TAIL_DAMPING * Math.max(0, pitchVelocity) : 0;
+  return (lift - gravity - braking - damping - tailSupport) / inertia;
 }
 
 /**

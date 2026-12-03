@@ -251,12 +251,13 @@ test('drift score ignores slow driving and loses the combo on a crash', () => {
 test('wheelies bank points, and a bavette pays a bonus', () => {
   const stunt = new StuntScore();
   let banked = 0;
+  // 1,3 rad ≈ 74° : la queue racle le sol, pas avant.
   for (let i = 0; i < 180; i++) {
-    const event = stunt.update(1 / 60, 1.05, 22, true, false);
+    const event = stunt.update(1 / 60, 1.3, 22, true, false);
     banked += event.banked;
   }
   assert.ok(stunt.pending > 250, `pending ${stunt.pending.toFixed(0)}`);
-  assert.ok(stunt.deep, '57° should count as a bavette');
+  assert.ok(stunt.deep, '74° should count as a bavette');
   assert.ok(stunt.multiplier > 1, `multiplier ${stunt.multiplier}`);
   assert.ok(stunt.active);
 

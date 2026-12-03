@@ -34,9 +34,11 @@ test('the wheelie balance point sits where the barycentre leans over the rear co
   const balance = balanceAngle(geometry);
   assert.ok(Math.abs(balance - Math.atan2(0.95, 0.72)) < 1e-9);
   assert.ok(balance > 0.88 && balance < 0.97, `${balance.toFixed(3)} rad`);
-  // A bavette sits just under it: the tail scrapes before the bike goes over.
-  assert.ok(BAVETTE_ANGLE < balance, 'the bavette should be reachable');
-  assert.ok(holdTarget(1, 0) < BAVETTE_ANGLE, 'full gas alone should not scrape the tail');
+  // La bavette est *au-delà* du point d'équilibre : la queue touche le sol
+  // seulement quand la moto est presque verticale, et c'est elle qui la tient.
+  assert.ok(BAVETTE_ANGLE > balance, 'the tail scrape sits past the balance point');
+  assert.ok(holdTarget(1, 0) < balance, 'full gas alone should not reach the balance point');
+  assert.ok(holdTarget(1, 0, 1) > BAVETTE_ANGLE, 'the held button must reach the tail contact');
 });
 
 test('the front tire holds the nose down, so gas alone does not wheelie', () => {
@@ -206,13 +208,48 @@ test('a held wheelie button and the gas reach and hold the bavette', async () =>
     bike.pitch > BAVETTE_ANGLE - 0.06,
     `le bouton maintenu doit atteindre la bavette, pitch ${bike.pitch.toFixed(2)}`,
   );
-  assert.ok(bike.pitch < 1.2, 'la tenue ne doit pas partir en boucle');
+  assert.ok(
+    bike.pitch < BAVETTE_ANGLE + 0.12,
+    `la queue doit tenir le douze heures, pitch ${bike.pitch.toFixed(2)}`,
+  );
 
   // Se rasseoir et freiner redescend la bécane.
   input.riderLean = 0;
   input.brake = 1;
   step(180);
   assert.ok(bike.pitch < 0.5, `le frein doit la redescendre, ${bike.pitch.toFixed(2)}`);
+});
+
+test('a wheelie launched at a standstill does not need a second press', async () => {
+  await RAPIER.init();
+  const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
+  world.timestep = 1 / 120;
+  const ground = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
+  world.createCollider(
+    RAPIER.ColliderDesc.cuboid(600, 0.5, 600).setTranslation(0, -0.5, 0),
+    ground,
+  );
+
+  const spec = SUPERMOTARD.spec;
+  const bike = new Bike(world, { x: 0, y: spec.cgHeight, z: 0, heading: 0 }, spec);
+  const input: VehicleInput = { ...NEUTRAL_INPUT };
+  const step = (count: number) => {
+    for (let i = 0; i < count; i++) {
+      bike.step(1 / 120, input, world);
+      world.step();
+    }
+  };
+
+  step(120);
+  // Espace et le gaz en même temps, à l'arrêt : le coup d'embrayage est
+  // mémorisé et part dès que la roue arrière peut le prendre. Avant, il était
+  // jeté et il fallait ré-appuyer une fois lancé.
+  input.throttle = 1;
+  input.riderLean = 1;
+  assert.ok(bike.popWheelie(), 'le coup d\'embrayage doit être accepté à l\'arrêt');
+  step(180);
+  assert.ok(bike.pitch > 0.6, `un seul appui doit lever la moto, pitch ${bike.pitch.toFixed(2)}`);
+  assert.equal(bike.telemetryState.looped, false);
 });
 
 test('the supermotard pulls away, wheelies on the pop and brakes down', async () => {

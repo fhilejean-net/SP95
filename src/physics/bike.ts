@@ -134,6 +134,8 @@ export class Bike {
   /** Cote analytique du sol : elle existe même là où le trimesh a un trou. */
   private readonly floorAt: ((x: number, z: number, reference?: number) => number | null) | null;
   private popCooldown = 0;
+  /** Coup d'embrayage demandé trop tôt : il part dès que la moto roule. */
+  private popQueued = 0;
   private bailTimer = 0;
   /** Time the rider has held the brake at a standstill: he walks it back. */
   private pushTimer = 0;
@@ -322,18 +324,30 @@ export class Bike {
     return Math.min(1, Math.abs(this.wheels[1].slipAngle) / 0.35);
   }
 
-  /** The clutch-up that starts a wheelie. Returns false when it is too early. */
+  /**
+   * The clutch-up that starts a wheelie. Pressed before the bike is rolling it
+   * is remembered and fires as soon as the rear tire can take it, so a single
+   * press at the lights works: the old check silently dropped it and the rider
+   * had to press again once moving.
+   */
   popWheelie(): boolean {
     if (this.popCooldown > 0 || this.bailTimer > 0) return false;
-    if (!this.wheels[1].contact) return false;
-    if (Math.abs(dot(this.body.linvel(), forwardOf(this.rotation))) < 2) return false;
+    if (!this.wheels[1].contact || Math.abs(dot(this.body.linvel(), forwardOf(this.rotation))) < 2) {
+      this.popQueued = 1.2;
+      return true;
+    }
     // Une impulsion d'embrayage, pas une rampe de lancement : elle décolle
     // l'avant, puis c'est le bouton maintenu (le poids du pilote en arrière) et
     // le gaz qui font monter l'angle. Un second appui n'est plus nécessaire.
-    const headroom = 0.35 + 0.65 * clamp(1 - this.pitch / 1.2, 0, 1);
-    this.pitchVelocity += 0.62 * headroom;
+    this.pitchVelocity += this.popImpulse();
     this.popCooldown = 0.6;
     return true;
+  }
+
+  /** Impulsion d'embrayage, plus faible en haut de la plage d'angle. */
+  private popImpulse(): number {
+    const headroom = 0.35 + 0.65 * clamp(1 - this.pitch / 1.35, 0, 1);
+    return 0.68 * headroom;
   }
 
   respawn(x: number, y: number, z: number, heading: number): void {
@@ -348,6 +362,7 @@ export class Bike {
     this.pitchVelocity = 0;
     this.yawRate = 0;
     this.popCooldown = 0;
+    this.popQueued = 0;
     this.bailTimer = 0;
     this.prevLong = 0;
     this.longAccel = 0;
@@ -390,7 +405,21 @@ export class Bike {
     );
 
     this.popCooldown = Math.max(0, this.popCooldown - dt);
+    this.popQueued = Math.max(0, this.popQueued - dt);
     this.bailTimer = Math.max(0, this.bailTimer - dt);
+    // Le coup d'embrayage demandé à l'arrêt part dès que la moto avance : plus
+    // de « cran » où il fallait ré-appuyer sur Espace en lançant le wheelie.
+    if (
+      this.popQueued > 0 &&
+      this.popCooldown <= 0 &&
+      this.bailTimer <= 0 &&
+      this.wheels[1].contact &&
+      Math.abs(vLong) > 2
+    ) {
+      this.pitchVelocity += this.popImpulse();
+      this.popCooldown = 0.6;
+      this.popQueued = 0;
+    }
 
     // --- Walk-back reverse --------------------------------------------------
     // A supermotard has no reverse gear, so backing up is the rider pushing:
