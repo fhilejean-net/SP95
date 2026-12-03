@@ -966,6 +966,59 @@ export async function buildCircuit(
     const cap = level - 0.12;
     if (offTrack.vertices[i + 1] > cap) offTrack.vertices[i + 1] = cap;
   }
+
+  // Couronne de bas-côté : la trame d'herbe est lissée sur des cases de 3 m,
+  // mais elle garde les vibreurs et les bosses du modèle, jusqu'à 50 cm de
+  // haut à six mètres de l'asphalte. Les roues extérieures les prenaient en
+  // plein virage et la caisse décollait. On fond la cote de chaque sommet vers
+  // celle de l'asphalte le plus proche sur dix mètres. Les écarts de plus d'un
+  // mètre sont laissés intacts : c'est un vrai talus, pas une bosse.
+  {
+    const CELL = 12;
+    const REACH = 12;
+    const buckets = new Map<number, number[]>();
+    const keyOf = (gx: number, gz: number): number => (gx + 10000) * 100000 + (gz + 10000);
+    const nodes = roadCore.vertices;
+    for (let i = 0; i < nodes.length; i += 3) {
+      const key = keyOf(Math.floor(nodes[i] / CELL), Math.floor(nodes[i + 2] / CELL));
+      const list = buckets.get(key);
+      if (list) list.push(i);
+      else buckets.set(key, [i]);
+    }
+    const reachSq = REACH * REACH;
+    for (let i = 0; i < offTrack.vertices.length; i += 3) {
+      const x = offTrack.vertices[i];
+      const y = offTrack.vertices[i + 1];
+      const z = offTrack.vertices[i + 2];
+      const gx = Math.floor(x / CELL);
+      const gz = Math.floor(z / CELL);
+      let best = -1;
+      let bestSq = reachSq;
+      for (let dz = -1; dz <= 1; dz++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const list = buckets.get(keyOf(gx + dx, gz + dz));
+          if (!list) continue;
+          for (const n of list) {
+            const ox = nodes[n] - x;
+            const oz = nodes[n + 2] - z;
+            const d = ox * ox + oz * oz;
+            if (d < bestSq) {
+              bestSq = d;
+              best = n;
+            }
+          }
+        }
+      }
+      if (best < 0) continue;
+      const level = nodes[best + 1] - 0.12;
+      const diff = y - level;
+      // Un talus, une falaise ou le tablier d'un pont ne sont pas des bosses.
+      if (Math.abs(diff) > 1) continue;
+      const t = Math.min(1, Math.max(0, (Math.sqrt(bestSq) - 2) / 8));
+      const blend = t * t * (3 - 2 * t);
+      offTrack.vertices[i + 1] = level + diff * blend;
+    }
+  }
   const offTrackTriangles = appendFlatRoad(offTrack, GROUND_GROUP, 0.06);
   console.log(
     `Circuit : sol hors piste ${offTrackTriangles} triangles d'herbe et de gravier ` +
