@@ -33,7 +33,9 @@ import {
 import {
   BAVETTE_ANGLE,
   LOOP_ANGLE,
+  STOPPIE_ANGLE,
   leanFor,
+  stoppieTarget,
   wheelieAcceleration,
   type WheelieGeometry,
 } from './wheelie.ts';
@@ -660,15 +662,27 @@ export class Bike {
       rearContact: this.wheels[1].contact && this.bailTimer <= 0,
       speed: vLong,
       grip: this.rearSurfaceGrip(),
+      steer: input.steer,
     };
+    // Stoppie : plein frein, en ligne droite et à bonne vitesse, la moto
+    // bascule sur sa roue avant et la roue arrière se lève. Un ressort de
+    // rappel et un amortissement bornent l'angle ; relâcher le frein repose
+    // l'arrière sans à-coup.
+    const stoppie = stoppieTarget(input.brake, vLong, this.frontSurfaceGrip(), input.steer);
     if (this.wheels[1].contact && this.bailTimer <= 0) {
-      const accel = wheelieAcceleration(
-        { pitch: this.pitch, pitchVelocity: this.pitchVelocity },
-        pitchInput,
-        this.wheelieGeometry,
-        this.spec.mass,
-      );
-      this.pitchVelocity += accel * dt;
+      if (stoppie > 0.02 && this.pitch < 0.04) {
+        this.pitchVelocity += ((-stoppie - this.pitch) * 34 - this.pitchVelocity * 10) * dt;
+      } else if (this.pitch < 0) {
+        this.pitchVelocity += ((0 - this.pitch) * 26 - this.pitchVelocity * 8) * dt;
+      } else {
+        const accel = wheelieAcceleration(
+          { pitch: this.pitch, pitchVelocity: this.pitchVelocity },
+          pitchInput,
+          this.wheelieGeometry,
+          this.spec.mass,
+        );
+        this.pitchVelocity += accel * dt;
+      }
     } else {
       // In the air, or after a loop-out, the chassis levels itself: there is no
       // contact patch to pivot around, and the rider is busy holding on.
@@ -677,8 +691,8 @@ export class Bike {
     this.pitchVelocity = clamp(this.pitchVelocity, -4.5, 4.5);
     this.pitch += this.pitchVelocity * dt;
 
-    if (this.pitch <= 0) {
-      this.pitch = 0;
+    if (this.pitch < -STOPPIE_ANGLE) {
+      this.pitch = -STOPPIE_ANGLE;
       if (this.pitchVelocity < 0) this.pitchVelocity = 0;
     }
 
@@ -786,7 +800,16 @@ export class Bike {
 
   /** Grip the rear tire can count on right now, 1 on dry asphalt. */
   private rearSurfaceGrip(): number {
-    const point = this.wheels[1].contactPoint;
+    return this.wheelSurfaceGrip(this.wheels[1]);
+  }
+
+  /** Grip the front tire can count on right now: it is what a stoppie bites. */
+  private frontSurfaceGrip(): number {
+    return this.wheelSurfaceGrip(this.wheels[0]);
+  }
+
+  private wheelSurfaceGrip(wheel: BikeWheel): number {
+    const point = wheel.contactPoint;
     const ground = this.surfaceAt(point.x, point.z);
     return ground.grip * (ground.kind === 'asphalte' ? 1 : this.spec.looseGrip);
   }

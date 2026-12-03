@@ -447,9 +447,14 @@ export function createBike(): BikeVisual {
       if (state.wheelRadius !== currentRadius) {
         currentRadius = state.wheelRadius;
       }
-      // The rear contact is the anchor: place the local ground where the ray
-      // found it, so neither the lean nor the wheelie can lift the rear tire.
-      pose.position.y = -(state.rearSuspension + currentRadius);
+      // Le wheelie pivote sur la roue arrière ; le stoppie, lui, plante
+      // l'avant et lève la queue. On déplace donc le pivot (et le modèle
+      // autour de lui) pour que la roue au sol reste celle qui porte.
+      const stoppie = state.pitch < 0;
+      pitchPivot.position.z = stoppie ? -halfBase : halfBase;
+      bike.position.z = stoppie ? halfBase : -halfBase;
+      const anchor = stoppie ? state.frontSuspension : state.rearSuspension;
+      pose.position.y = -(anchor + currentRadius);
       leanPivot.rotation.z = -(state.lean + state.slopeRoll);
       pitchPivot.rotation.x = state.pitch + state.slopePitch;
       barGroup.rotation.y = -state.steer;

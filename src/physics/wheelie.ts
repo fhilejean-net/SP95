@@ -38,6 +38,8 @@ export interface WheelieInput {
   speed: number;
   /** Grip of the surface under the rear tire, 1 on dry asphalt. */
   grip?: number;
+  /** Steering input, -1..1: a stoppie needs the bars straight. */
+  steer?: number;
 }
 
 export interface WheelieState {
@@ -66,19 +68,26 @@ export const TAIL_STIFFNESS = 18000;
 export const TAIL_DAMPING = 2400;
 
 /**
- * Where a closed throttle and full gas put the front, radians. The top of the
- * range is the angle a rider actually rides at on a supermotard: a little past
- * 44°, high enough to read as a wheelie and far enough under the bavette that
- * the tail stays off the road unless he pushes for it.
+ * Where a closed throttle and full gas put the front, radians. Full gas alone
+ * takes the bike all the way onto the tail: the throttle is the angle, not a
+ * first notch at 44° that a second input had to unlock. The plate grounds at
+ * 1,24 rad and the tail support catches the bike there.
  */
 export const HOLD_LOW = 0.02;
-export const HOLD_HIGH = 0.78;
+export const HOLD_HIGH = 1.28;
 /**
- * Extra angle the held wheelie button asks for, radians. It takes the bike past
- * the balance point and onto the tail: 0,78 + 0,54 = 1,32 rad, so the plate
- * grounds at 1,24 and the rider can hold it there.
+ * Extra angle the held wheelie button asks for, radians. Once the throttle
+ * already reaches the tail this is only a last degree of lean: the button is
+ * the clutch-up, and holding it must not create a second, higher notch.
  */
-const LEAN_LIFT = 0.54;
+const LEAN_LIFT = 0.04;
+
+/**
+ * Maximum nose-down angle of a stoppie, radians (~24°). The rear tire leaves
+ * the ground when the front brake bites hard enough in a straight line; past
+ * this the rider would go over the bars.
+ */
+export const STOPPIE_ANGLE = 0.42;
 
 /** Gravity, m/s². */
 const G = 9.81;
@@ -147,10 +156,31 @@ export function holdTarget(throttle: number, brake: number, riderLean = 0): numb
   const t = Math.max(0, Math.min(1, (throttle - 0.1) / 0.9));
   const eased = t * t * (3 - 2 * t);
   const lean = Math.max(0, Math.min(1, riderLean));
-  // Le maximum dépasse volontairement le point d'équilibre : un seul bouton
-  // maintenu, gaz au fond, et la queue vient racler le sol au lieu de boucler.
+  // La plage est continue : le gaz seul va jusqu'à la queue, le bouton
+  // maintenu n'ajoute qu'un dernier degré. Plus de palier à 44° qui obligeait
+  // à ré-appuyer ou à tenir Espace pour dépasser l'angle de croisière.
   const target = HOLD_LOW + (HOLD_HIGH - HOLD_LOW) * eased + lean * LEAN_LIFT;
   return Math.max(0, target - brake * 1.4);
+}
+
+/**
+ * Nose-down angle a hard, straight front-brake application asks for, radians.
+ *
+ * A stoppie needs speed, a brake almost fully applied, the bars straight and
+ * grip under the front tire: braking while turning or crawling just dives the
+ * fork. The angle grows with speed so a 30 km/h stop only lifts the tail a
+ * little, while a fast straight stop stands the bike on its front wheel.
+ */
+export function stoppieTarget(
+  brake: number,
+  speed: number,
+  grip = 1,
+  steer = 0,
+): number {
+  const bite = Math.max(0, Math.min(1, (brake - 0.55) / 0.45));
+  const rolling = Math.max(0, Math.min(1, (Math.abs(speed) - 5) / 14));
+  const straight = Math.max(0, 1 - Math.abs(steer) / 0.35);
+  return STOPPIE_ANGLE * bite * rolling * straight * Math.max(0, Math.min(1, grip));
 }
 
 /**

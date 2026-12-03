@@ -430,9 +430,14 @@ export async function loadBikeVisual(spec: BikeSpec): Promise<BikeVisual> {
     group,
     wheels: [frontWheel, rearWheel],
     setPose(poseState: BikePose) {
-      // The rear contact is the anchor: the local ground goes where the ray
-      // found it, so neither the lean nor the wheelie lifts the rear tire.
-      pose.position.y = -(poseState.rearSuspension + poseState.wheelRadius);
+      // Le wheelie pivote sur la roue arrière ; le stoppie plante l'avant et
+      // lève la queue. Le pivot et l'ancre de hauteur suivent la roue qui
+      // porte, sinon l'avant entrerait dans le sol au lieu de se lever.
+      const stoppie = poseState.pitch < 0;
+      pitchPivot.position.z = stoppie ? -halfBase : halfBase;
+      bike.position.z = stoppie ? halfBase : -halfBase;
+      const anchor = stoppie ? poseState.frontSuspension : poseState.rearSuspension;
+      pose.position.y = -(anchor + poseState.wheelRadius);
       leanPivot.rotation.z = -(poseState.lean + poseState.slopeRoll);
       // A compressed rear spring lifts the nose, a compressed front one dives
       // it: the difference between the two travels is the chassis attitude.
