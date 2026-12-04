@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { CarVisual } from './car.ts';
 import type { CarDef } from '../game/cars.ts';
 import type { VehicleSpec } from '../physics/vehicle.ts';
@@ -441,7 +442,18 @@ function buildFallbackCar(
           new THREE.Vector3(-halfTrack, hubY, halfBase),
           new THREE.Vector3(halfTrack, hubY, halfBase),
         ];
-  const width = Math.max(0.16, radius * 0.55);
+  // La demi-largeur suit la roue mesurée quand elle existe. La valeur
+  // procédurale (0,16 m de large) était plus du double de la roue du kart : le
+  // cylindre de découpe rabotait les flancs de caisse autour d'elle.
+  const halfWidth = pose
+    ? Math.abs(pose[0].halfWidth ?? pose[0].radius) * scale
+    : Math.max(0.08, radius * 0.275);
+  const width = halfWidth * 2;
+  // Sans pose mesurée, on garde la largeur généreuse d'avant (0,16 m de
+  // demi-largeur) : elle sert à enlever les roues dessinées d'un modèle dont on
+  // ne connaît pas les essieux, mieux vaut raboter un peu de caisse que laisser
+  // une roue figée dans la carrosserie.
+  const carveHalf = pose ? halfWidth * 1.15 : Math.max(0.16, radius * 0.55) * 1.05;
 
   // Le centre de roue du modèle tombe exactement sur le moyeu physique, donc le
   // bas du pneu dessiné sur le bas du pneu procédural (et sur le sol).
@@ -479,7 +491,7 @@ function buildFallbackCar(
       const z = position.getZ(a) * scale + offset.z;
       let inside = false;
       for (const hub of hubs) {
-        if (Math.abs(x - hub.x) > width * 1.05) continue;
+        if (Math.abs(x - hub.x) > carveHalf) continue;
         if (Math.hypot(y - hub.y, z - hub.z) < hubRadius * 1.18) inside = true;
         if (inside) break;
       }
@@ -535,15 +547,38 @@ function buildFallbackCar(
     const wheel = new THREE.Group();
     wheel.rotation.order = 'YXZ';
     wheel.position.copy(hub);
-    const tyreMesh = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, width, 20), tyre);
-    tyreMesh.rotation.z = Math.PI / 2;
+    // Un cylindre lisse tourne sans que rien ne le montre : à la poursuite, on
+    // ne voyait pas les roues tourner. Des crampons saillants sur la bande de
+    // roulement et six rayons dorés sur la face donnent le repère visuel. Tout
+    // est fusionné en deux maillages par roue, pas vingt-deux.
+    const tread: THREE.BufferGeometry[] = [];
+    // La bande est rentrée sous les crampons : le rayon de roulement reste
+    // `radius`, sinon les crampons creusaient la route de onze millimètres.
+    const band = new THREE.CylinderGeometry(radius * 0.95, radius * 0.95, width, 20);
+    band.rotateZ(Math.PI / 2);
+    tread.push(band);
+    for (let i = 0; i < 10; i++) {
+      const angle = (i / 10) * Math.PI * 2;
+      const block = new THREE.BoxGeometry(width * 0.9, radius * 0.14, radius * 0.22);
+      block.rotateX(angle);
+      block.translate(0, Math.cos(angle) * radius * 0.93, Math.sin(angle) * radius * 0.93);
+      tread.push(block);
+    }
+    const tyreMesh = new THREE.Mesh(mergeGeometries(tread), tyre);
     tyreMesh.castShadow = true;
     wheel.add(tyreMesh);
-    const rimMesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(radius * 0.58, radius * 0.58, width * 1.02, 16),
-      rim,
-    );
-    rimMesh.rotation.z = Math.PI / 2;
+    const spokes: THREE.BufferGeometry[] = [];
+    const cap = new THREE.CylinderGeometry(radius * 0.22, radius * 0.22, width * 1.06, 12);
+    cap.rotateZ(Math.PI / 2);
+    spokes.push(cap);
+    for (let i = 0; i < 3; i++) {
+      const angle = (i / 3) * Math.PI;
+      const bar = new THREE.BoxGeometry(width * 1.04, radius * 1.5, radius * 0.16);
+      bar.rotateX(angle);
+      spokes.push(bar);
+    }
+    const rimMesh = new THREE.Mesh(mergeGeometries(spokes), rim);
+    rimMesh.castShadow = true;
     wheel.add(rimMesh);
     group.add(wheel);
     wheelGroups.push(wheel);
@@ -664,6 +699,15 @@ export async function loadCarVisual(def: CarDef, spec: VehicleSpec): Promise<Car
   const bodyCentre = body.getCenter(new THREE.Vector3());
   const modelLength = Math.max(body.max.x - body.min.x, body.max.z - body.min.z);
   const owner = new Map<THREE.Mesh, number>();
+
+  // Une pose explicite est **la** référence, pas un dernier recours : sur le
+  // kart, la mesure par le sol gonfle le rayon (18,9 au lieu de 13,9) et le
+  // découpage emportait des bouts de pare-chocs, qui tournaient ensuite avec
+  // la jante. Les essieux du GLB sont connus ; on s'y tient.
+  if (def.fallbackWheels) {
+    console.log(`${def.id}: pose de roues explicite — ${def.fallbackWheels.length} essieux du modèle`);
+    return buildFallbackCar(spec, meshes, geometries, body, null, null, def.fallbackWheels);
+  }
 
   // Le volant, la roue de secours et les roues des portières vivent dans la
   // moitié haute du modèle ; les vraies roues touchent le sol.

@@ -20,12 +20,12 @@ export interface CarDef {
    * Moyeux des roues dans le repère du modèle **après** le `yaw` de la voiture,
    * en unités du modèle — celui dans lequel `buildFallbackCar` pose les roues.
    *
-   * Le kart livre ses roues dans des objets muets qui traversent toute la
-   * voiture : ni les noms ni la mesure par contact ne retrouvent les quatre
-   * coins de façon fiable. Sans cette pose, le repli montait des roues
-   * procédurales aux cotes de la fiche (voie 1,06 m) pendant que les roues
-   * dessinées du GLB (voie 0,858 m) restaient dans la carrosserie : huit roues
-   * visibles, dont deux paires empilées. Les essieux viennent de
+   * Renseigné, ce champ **remplace** la détection automatique : le kart livre
+   * ses roues dans des objets muets qui traversent toute la voiture, et la
+   * mesure par le sol gonfle leur rayon (18,9 pour un pneu de 13,9) parce que
+   * la carrosserie passe au-dessus. Le découpage prenait alors les bouts de
+   * pare-chocs pour des roues : ils tournaient avec la jante et la caisse
+   * descendait de plusieurs centimètres dans la route. Les essieux viennent de
    * `scripts/analyze-car.mjs` sur go_kart_opt.glb ; les voies sont celles de la
    * fiche.
    */
@@ -669,12 +669,12 @@ export const CARS: CarDef[] = [
     // géométrie avant `buildFallbackCar` : les cotes ci-dessous sont donc déjà
     // dans le repère tourné.
     yaw: Math.PI,
-    // Repli quand le découpage des roues échoue : essieux mesurés sur le GLB
-    // (avant à z = +42, arrière à z = -60 dans le repère du fichier) et voies de
-    // la fiche (0,96 m devant, 1,06 m derrière), pneus de 13,9 cm de rayon.
-    // Après le demi-tour, l'avant passe à z = -42 et l'arrière à z = +60.
-    // La détection par k-moyennes s'était trompée de 18 cm en long et de 10 cm
-    // en large ; elle passe avant ce repli quand elle réussit.
+    // Essieux mesurés sur le GLB (avant à z = +42, arrière à z = -60 dans le
+    // repère du fichier) et voies de la fiche (0,96 m devant, 1,06 m derrière),
+    // pneus de 13,9 cm de rayon. Après le demi-tour, l'avant passe à z = -42 et
+    // l'arrière à z = +60. La détection par k-moyennes s'était trompée de 18 cm
+    // en long et de 10 cm en large, et la mesure par le sol prenait des bouts
+    // de pare-chocs pour des pneus : cette pose est la seule source fiable.
     fallbackWheels: [
       { x: -48.0, z: -42.0, radius: 13.9, halfWidth: 8.4 },
       { x: 48.0, z: -42.0, radius: 13.9, halfWidth: 8.4 },
