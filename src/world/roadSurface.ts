@@ -58,6 +58,14 @@ const PHANTOM_MAX_LIFT = 3.5;
 const PHANTOM_FLATNESS = 0.55;
 /** Écart au-delà duquel deux fronts du collet ne se rejoignent pas. */
 const COLLAR_MAX_GAP = 0.5;
+/**
+ * Composante verticale minimale de la normale d'une face **roulable**. En
+ * dessous (38° de pente), c'est une paroi ou une languette de relevé : mur de la
+ * voie des stands, côté de vibreur, arête de marquage. Une roue n'y roule pas et
+ * le rayon ne doit pas la lire comme un sol — sur les 2 995 triangles
+ * d'asphalte, 118 sont dans ce cas et faisaient sauter la caisse.
+ */
+const MIN_UPWARD = 0.8;
 
 export interface RoadSurface {
   vertices: Float32Array;
@@ -379,6 +387,122 @@ export function buildRoadSurface(
 
   if (filledDrop > 0) {
     for (const vertex of filledVertices) vertices[vertex * 3 + 1] -= filledDrop;
+  }
+
+  return {
+    vertices: new Float32Array(vertices),
+    indices: new Uint32Array(indices),
+    triangles: indices.length / 3,
+    maxGrade,
+    decks,
+    dropped,
+  };
+}
+
+/**
+ * Surface roulable brute : les triangles de l'asphalte eux-mêmes.
+ *
+ * La trame de 3 m (`buildRoadSurface`) avait deux défauts mesurés au banc sur
+ * Suzuka : 23 quads écartés et 16 % de l'asphalte sans aucune collision — des
+ * trous où les quatre rayons de roue ne trouvent plus rien, la voiture tombe
+ * dessous puis remonte d'un coup — et des rampes à 52 % là où le lissage
+ * raccordait deux tuiles voisines. Ces rampes sont les bosses que le joueur
+ * sentait dans les virages.
+ *
+ * Ici la roue lit exactement le maillage que le joueur voit : aucune bosse
+ * inventée, aucun trou, et 2 995 triangles au lieu de 13 250. Les faces
+ * verticales ne sont pas roulables et sont écartées ; les sommets sont soudés à
+ * 1 cm pour fermer les coutures de quantification entre tuiles, et une face
+ * orientée vers le bas est retournée pour que le rayon de roue lise une normale
+ * vers le ciel.
+ */
+export function buildRoadMesh(meshes: THREE.Mesh[]): RoadSurface {
+  const point = new THREE.Vector3();
+  const source: number[] = [];
+  const faces: number[] = [];
+  for (const mesh of meshes) {
+    const positions = mesh.geometry.attributes.position;
+    if (!positions || positions.count < 3) continue;
+    const start = source.length / 3;
+    for (let i = 0; i < positions.count; i++) {
+      point.fromBufferAttribute(positions, i).applyMatrix4(mesh.matrixWorld);
+      source.push(point.x, point.y, point.z);
+    }
+    const index = mesh.geometry.index;
+    const count = index ? index.count : positions.count;
+    for (let i = 0; i + 2 < count; i += 3) {
+      faces.push(
+        start + (index ? index.getX(i) : i),
+        start + (index ? index.getX(i + 1) : i + 1),
+        start + (index ? index.getX(i + 2) : i + 2),
+      );
+    }
+  }
+
+  // Soudure : deux tuiles qui se touchent sans partager leurs sommets laissent
+  // une fissure de quelques centimètres où le rayon de roue passe au travers.
+  const welded = new Map<string, number>();
+  const remap = new Int32Array(source.length / 3);
+  const vertices: number[] = [];
+  for (let v = 0; v < remap.length; v++) {
+    const x = source[v * 3];
+    const y = source[v * 3 + 1];
+    const z = source[v * 3 + 2];
+    const key = `${Math.round(x / WELD)}:${Math.round(y / WELD)}:${Math.round(z / WELD)}`;
+    const known = welded.get(key);
+    if (known !== undefined) {
+      remap[v] = known;
+      continue;
+    }
+    const id = vertices.length / 3;
+    welded.set(key, id);
+    vertices.push(x, y, z);
+    remap[v] = id;
+  }
+
+  const indices: number[] = [];
+  let maxGrade = 0;
+  let dropped = 0;
+  let decks = 0;
+  for (const mesh of meshes) if (mesh.geometry.attributes.position?.count) decks++;
+  for (let f = 0; f < faces.length; f += 3) {
+    const a = remap[faces[f]];
+    const b = remap[faces[f + 1]];
+    const c = remap[faces[f + 2]];
+    if (a === b || b === c || a === c) {
+      dropped++;
+      continue;
+    }
+    const ax = vertices[a * 3];
+    const ay = vertices[a * 3 + 1];
+    const az = vertices[a * 3 + 2];
+    const bx = vertices[b * 3];
+    const by = vertices[b * 3 + 1];
+    const bz = vertices[b * 3 + 2];
+    const cx = vertices[c * 3];
+    const cy = vertices[c * 3 + 1];
+    const cz = vertices[c * 3 + 2];
+    const ux = bx - ax;
+    const uy = by - ay;
+    const uz = bz - az;
+    const vx = cx - ax;
+    const vy = cy - ay;
+    const vz = cz - az;
+    const nx = uy * vz - uz * vy;
+    const ny = uz * vx - ux * vz;
+    const nz = ux * vy - uy * vx;
+    const length = Math.hypot(nx, ny, nz);
+    const upward = length > 1e-9 ? Math.abs(ny) / length : 0;
+    if (upward < MIN_UPWARD) {
+      dropped++;
+      continue;
+    }
+    // Une face du modèle peut être authorée à l'envers : la roue lirait une
+    // normale vers le bas et la suspension pousserait dans le sol.
+    if (ny < 0) indices.push(a, c, b);
+    else indices.push(a, b, c);
+    const grade = Math.tan(Math.acos(Math.min(1, upward))) * 100;
+    if (grade > maxGrade) maxGrade = grade;
   }
 
   return {

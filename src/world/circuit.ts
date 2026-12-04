@@ -22,7 +22,7 @@ import {
 } from './layout.ts';
 import { GROUP_GROUND, GROUP_WORLD } from '../physics/vehicle.ts';
 import { createAsphaltTexture } from '../render/materials.ts';
-import { buildRoadSurface, trimPhantoms, type RoadSurface } from './roadSurface.ts';
+import { buildRoadMesh, buildRoadSurface, trimPhantoms, type RoadSurface } from './roadSurface.ts';
 
 // BASE_URL garde le modèle résolvable sous /SP95/ sur GitHub Pages ; en test
 // Node, import.meta.env n'existe pas et le chemin retombe sur la racine.
@@ -494,25 +494,16 @@ export async function buildCircuit(
   // pour que l'asphalte gagne là où les deux se recouvrent. Avant, seule la
   // première existait : herbe et vibreurs n'avaient aucune collision et la
   // voiture tombait dans le décor du dessous.
-  // Collet nul : la trame s'arrête au bord de l'asphalte. Avec neuf mètres de
-  // collet, les roues roulaient sur une chaussée *invisible* posée sur l'herbe :
-  // la voiture flottait sur le bas-côté et le moindre défaut du raccord se
-  // sentait comme une bosse. Les quads de bord dont un coin manque sont
-  // enfoncés sous l'herbe (`filledDrop`) au lieu de déborder.
-  const road = buildRoadSurface(
-    asphaltMeshes.filter((mesh) => TRACK_IMAGES.test(nameOf(mesh))),
-    0,
-    0.35,
-  );
-  // La même plaque sans enfoncement des quads de bord : elle garde la cote de
-  // l'asphalte à sa périphérie. Elle sert à mesurer ce qui flotte *au-dessus de
-  // la chaussée* — avec un collet large, le nettoyage prenait les neuf mètres de
-  // bord pour la piste et retirait barrières, panneaux et arbres du bas-côté —
-  // et de cote de référence pour clamper le collet d'herbe sous la piste.
-  const roadCore = buildRoadSurface(
-    asphaltMeshes.filter((mesh) => TRACK_IMAGES.test(nameOf(mesh))),
-    0,
-  );
+  // La trame de 3 m est abandonnée pour la piste elle-même : au banc, elle
+  // laissait 16 % de l'asphalte sans collision (la voiture tombait dessous) et
+  // inventait des rampes à 52 % entre deux tuiles (les bosses au volant). La
+  // roue lit maintenant les triangles de l'asphalte, soudés et redressés :
+  // exactement la surface que le joueur voit, sans trou ni bosse ajoutée.
+  const road = buildRoadMesh(asphaltMeshes.filter((mesh) => TRACK_IMAGES.test(nameOf(mesh))));
+  // Plus de variante « sans enfoncement des quads de bord » : la surface brute
+  // n'a pas de quads de bord. Elle sert de cote de référence pour la couronne
+  // d'herbe et pour mesurer ce qui flotte au-dessus de la chaussée.
+  const roadCore = road;
   const phantomQuery = createSurfaceQuery(roadCore);
   // Référence du raccord : la même plaque avec une case de collet, pour
   // connaître la cote de l'asphalte jusqu'à trois mètres *hors* de la piste. Le
@@ -527,8 +518,8 @@ export async function buildCircuit(
   const apronQuery = createSurfaceQuery(roadApron);
   const roadQuery = createSurfaceQuery(road);
   console.log(
-    `Piste : ${road.triangles} triangles lissés sur ${road.decks} tabliers, pente max ` +
-      `${road.maxGrade.toFixed(1)} %, ${road.dropped} quads écartés`,
+    `Piste : ${road.triangles} triangles d'asphalte sur ${road.decks} maillages, pente max ` +
+      `${road.maxGrade.toFixed(1)} %, ${road.dropped} faces non roulables écartées`,
   );
   if (hiddenPrimitives.length) {
     console.log(`Circuit : primitives sans texture retirées (${hiddenPrimitives.join(', ')})`);
@@ -1092,7 +1083,10 @@ export async function buildCircuit(
     const REACH = 12;
     const buckets = new Map<number, number[]>();
     const keyOf = (gx: number, gz: number): number => (gx + 10000) * 100000 + (gz + 10000);
-    const nodes = roadCore.vertices;
+    // La trame à collet, pas les sommets de l'asphalte brut : une tuile du
+    // modèle fait trente mètres, donc ses quatre sommets sont bien trop
+    // clairsemés pour servir de référence à douze mètres autour de la piste.
+    const nodes = roadApron.vertices;
     for (let i = 0; i < nodes.length; i += 3) {
       const key = keyOf(Math.floor(nodes[i] / CELL), Math.floor(nodes[i + 2] / CELL));
       const list = buckets.get(key);
