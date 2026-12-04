@@ -108,10 +108,11 @@ test('le kart plafonne à la vitesse de pointe de sa boîte', async () => {
 });
 
 
-/** Un sol en trimesh, avec une marche optionnelle de 5 cm à z = -300. */
-function stepWorld(step: boolean) {
+/** Un sol en trimesh, avec une marche optionnelle de `height` à z = -300. */
+function stepWorld(stepHeight: number | null) {
+  const step = stepHeight !== null;
   const STEP_Z = -300;
-  const STEP_H = 0.05;
+  const STEP_H = stepHeight ?? 0;
   const verts: number[] = [];
   const index: number[] = [];
   const slab = (zFrom: number, zTo: number, y: number): void => {
@@ -177,7 +178,7 @@ test('le plancher du kart ne traverse pas un vibreur de 5 cm à 135 km/h', async
   // passe donc sous la marche pendant que la suspension rattrape. On mesure le
   // point le plus bas du plancher **dessiné** (spec.bodyFloor, relevé sur le
   // maillage du kart) contre le dessus du vibreur, à chaque pas de calcul.
-  const { world, road, STEP_Z } = stepWorld(true);
+  const { world, road, STEP_Z } = stepWorld(0.05);
   const spec = kartSpec();
   const car = new Vehicle(world, { x: 0, y: 0.6, z: 0, heading: 0 }, spec);
   const input: VehicleInput = { throttle: 1, brake: 0, steer: 0, handbrake: false, riderLean: 0 };
@@ -202,34 +203,63 @@ test('le plancher du kart ne traverse pas un vibreur de 5 cm à 135 km/h', async
   );
 });
 
-test('le plancher du kart ne passe pas sous la piste au freinage à 135 km/h', async () => {
-  // Le cas qui casse vraiment le plancher : à fond, le kart a 69 mm de garde
-  // au sol (le vibreur passe), mais au freinage la caisse pique du nez, la
-  // suspension avant se comprime et le plancher descendait 41 mm **sous**
-  // l'asphalte — sans qu'aucune roue ne quitte la route. Les roues sont des
-  // rayons ; rien ne porte la caisse.
-  const { world, road } = stepWorld(false);
-  const spec = kartSpec();
-  const car = new Vehicle(world, { x: 0, y: 0.6, z: 0, heading: 0 }, spec);
+test('le plancher du kart ne traverse pas un vibreur plus haut que sa garde au sol', async () => {
+  // À 135 km/h la caisse a 69 mm de garde : un vibreur de 5 cm passe sous le
+  // plancher, un de 10 cm non. « Ne traverse plus jamais un vibreur » veut donc
+  // dire que la garde ne dépend plus de la hauteur de la marche. Le vibreur de
+  // 10 cm mesure 21 mm de traversée sans la garde : c'est le cas qui prouve
+  // que la correction n'est pas seulement un réglage de hauteur.
+  const { world, road, STEP_Z } = stepWorld(0.1);
+  const car = new Vehicle(world, { x: 0, y: 0.6, z: 0, heading: 0 }, kartSpec());
+  const input: VehicleInput = { throttle: 1, brake: 0, steer: 0, handbrake: false, riderLean: 0 };
+
+  let deepest = 0;
+  let speedAtKerb = 0;
+  for (let i = 0; i < Math.round(24 / TICK); i++) {
+    car.step(TICK, input, world);
+    world.step();
+    if (car.position.z < STEP_Z - 8) break;
+    deepest = Math.max(deepest, floorPenetration(car, road));
+    if (Math.abs(car.position.z - STEP_Z) < 2) speedAtKerb = Math.max(speedAtKerb, car.speed * 3.6);
+  }
+
+  assert.ok(speedAtKerb > 125, `le kart arrive à ${speedAtKerb.toFixed(0)} km/h, pas 135`);
+  assert.ok(
+    deepest <= 0.0005,
+    `le plancher passe ${(deepest * 1000).toFixed(0)} mm sous un vibreur de 10 cm à ` +
+      `${speedAtKerb.toFixed(0)} km/h`,
+  );
+});
+
+test('le plancher du kart ne traverse pas un vibreur freiné à 135 km/h', async () => {
+  // Le cas qui cassait vraiment le plancher : le kart arrive à 135 km/h, freine
+  // pour le virage et avale le vibreur de 5 cm en pleine plongée. La caisse
+  // pique du nez, la suspension avant se comprime, et rien ne retenait le
+  // plancher — 41 mm sous le bitume sur le plat, bien plus sous la marche.
+  // Les roues sont des rayons ; seul le plancher peut porter.
+  const { world, road, STEP_Z } = stepWorld(0.05);
+  const car = new Vehicle(world, { x: 0, y: 0.6, z: 0, heading: 0 }, kartSpec());
   const full: VehicleInput = { throttle: 1, brake: 0, steer: 0, handbrake: false, riderLean: 0 };
   const brake: VehicleInput = { throttle: 0, brake: 1, steer: 0, handbrake: false, riderLean: 0 };
 
-  for (let i = 0; i < Math.round(14 / TICK); i++) {
-    car.step(TICK, full, world);
-    world.step();
-  }
-  const entry = car.speed * 3.6;
   let deepest = 0;
-  for (let i = 0; i < Math.round(4 / TICK); i++) {
-    car.step(TICK, brake, world);
+  let speedAtKerb = 0;
+  for (let i = 0; i < Math.round(24 / TICK); i++) {
+    const diving = car.position.z < STEP_Z + 15;
+    car.step(TICK, diving ? brake : full, world);
     world.step();
+    if (car.position.z < STEP_Z - 8) break;
     deepest = Math.max(deepest, floorPenetration(car, road));
+    if (Math.abs(car.position.z - STEP_Z) < 2) speedAtKerb = Math.max(speedAtKerb, car.speed * 3.6);
   }
 
-  assert.ok(entry > 130, `le kart freine depuis ${entry.toFixed(0)} km/h, pas 135`);
+  assert.ok(
+    speedAtKerb > 110,
+    `le kart franchit le vibreur à ${speedAtKerb.toFixed(0)} km/h, trop lentement pour le cas`,
+  );
   assert.ok(
     deepest <= 0.0005,
-    `le plancher passe ${(deepest * 1000).toFixed(0)} mm sous la piste en freinant à ` +
-      `${entry.toFixed(0)} km/h`,
+    `le plancher passe ${(deepest * 1000).toFixed(0)} mm sous le vibreur en freinant, ` +
+      `à ${speedAtKerb.toFixed(0)} km/h`,
   );
 });

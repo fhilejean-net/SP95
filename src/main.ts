@@ -588,6 +588,9 @@ async function boot() {
   let carIsModel = false;
   try {
     car = await loadCarVisual(carDef, spec);
+    // La garde au sol protège le plancher tel qu'il est dessiné, pas une cote
+    // recopiée dans la fiche : le rendu vient de mesurer le maillage.
+    carVehicle.setBodyFloor(car.bodyFloor);
     carIsModel = true;
   } catch (error) {
     console.warn('Modèle de voiture indisponible, voiture de secours.', error);
@@ -1376,6 +1379,9 @@ async function boot() {
       },
       spec,
     );
+    // La caisse dessinée vient d'être mesurée (ou remplacée) : c'est son
+    // plancher qui fait foi, avant celui de la fiche.
+    carVehicle.setBodyFloor(car.bodyFloor);
     carVehicle.tcsEnabled = tcsEnabled;
     carVehicle.absEnabled = absEnabled;
     car.setWheelRadius(spec.wheelRadius);
@@ -3410,6 +3416,10 @@ async function boot() {
         frames: replay?.poses.length ?? 0,
         visual: current?.visual ?? null,
       };
+    },
+    /** Plancher de caisse mesuré sur le maillage, tel que la physique le voit. */
+    get bodyFloor() {
+      return car.bodyFloor ?? null;
     },
     /** Pas où le plancher de caisse a touché le sol (diagnostic). */
     get floorStrikes() {

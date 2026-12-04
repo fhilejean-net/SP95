@@ -483,6 +483,38 @@ function buildFallbackCar(
     if (!paintMaterial && candidate instanceof THREE.MeshStandardMaterial) paintMaterial = candidate;
   }
 
+  // Le plancher, mesuré sur les maillages de caisse déjà posés (les roues ne
+  // sont pas encore ajoutées). La bande basse donne l'empreinte : les ailes,
+  // le siège ou le volant ne doivent pas élargir la plaque.
+  let bodyFloor: CarVisual['bodyFloor'];
+  {
+    const low = new THREE.Box3();
+    for (const child of group.children) {
+      const mesh = child as THREE.Mesh;
+      if (!mesh.isMesh || !mesh.geometry.attributes.position) continue;
+      low.expandByObject(mesh);
+    }
+    if (!low.isEmpty()) {
+      const band = new THREE.Box3();
+      const point = new THREE.Vector3();
+      for (const child of group.children) {
+        const mesh = child as THREE.Mesh;
+        const attribute = mesh.isMesh ? mesh.geometry.attributes.position : undefined;
+        if (!attribute) continue;
+        for (let i = 0; i < attribute.count; i++) {
+          point.fromBufferAttribute(attribute, i);
+          if (point.y < low.min.y + 0.06) band.expandByPoint(point);
+        }
+      }
+      bodyFloor = {
+        y: low.min.y,
+        halfX: Math.max(Math.abs(band.min.x), Math.abs(band.max.x)),
+        zMin: band.min.z,
+        zMax: band.max.z,
+      };
+    }
+  }
+
   if (carvedTriangles < 200) {
     console.warn(`fallback: aucune roue dessinée n'a pu être retirée (${carvedTriangles} triangles)`);
   }
@@ -545,6 +577,7 @@ function buildFallbackCar(
     mounts: wheelGroups.map((wheel) => ({ x: wheel.position.x, z: wheel.position.z })),
     brakeLights: [],
     reverseLight,
+    bodyFloor,
     setPaint: (color: number) => {
       paintMaterial?.color.setHex(color);
     },

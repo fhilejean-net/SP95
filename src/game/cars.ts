@@ -763,11 +763,14 @@ export const CARS: CarDef[] = [
       // aspérités ; la masse et l'inertie sont posées à part, donc la tenue de
       // route ne change pas.
       bodyHalf: { x: 0.62, y: 0.14, z: 0.84 },
-      // Plancher de la caisse **dessinée**, mesuré sur le kart en jeu (sommets
-      // du maillage, `bodyLift` compris) : 153 mm sous le centre de masse, de
+      // Plancher de la caisse **dessinée** : 153 mm sous le centre de masse, de
       // x ±0,62 m et z −0,945..+0,734 (l'avant pointe vers −Z). La boîte de
       // collision ci-dessus ne touche que les murs : sans ce plan, rien ne
-      // retient le plancher au-dessus d'une marche de 5 cm.
+      // retient le plancher au-dessus d'une marche.
+      //
+      // Le rendu remesure ce plancher sur le maillage à chaque chargement et
+      // remplace cette cote (`Vehicle.setBodyFloor`) ; elle ne sert qu'avant le
+      // chargement du modèle et aux bancs d'essai, qui n'ont pas de maillage.
       bodyFloor: { y: -0.153, halfX: 0.621, zMin: -0.945, zMax: 0.734 },
       driveFront: 0,
       tractionControl: 0.85,

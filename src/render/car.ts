@@ -82,6 +82,14 @@ export interface CarVisual {
   setPaint: (color: number) => void;
   /** Fits the wheels to the tire fitted in the garage. */
   setWheelRadius: (radius: number) => void;
+  /**
+   * Plancher de la caisse **dessinée**, dans le repère de la voiture : cote du
+   * point le plus bas sous le centre de masse et empreinte en X/Z. Mesuré sur
+   * les sommets réellement émis, décalage de caisse compris, et remis à la
+   * physique (`Vehicle.setBodyFloor`) : la garde au sol protège alors ce que le
+   * joueur voit, pas une cote recopiée à la main dans la fiche.
+   */
+  bodyFloor?: { y: number; halfX: number; zMin: number; zMax: number };
   dispose?: () => void;
 }
 

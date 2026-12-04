@@ -351,6 +351,12 @@ export class Vehicle {
 
   private readonly wheelInertia: number;
   private readonly maxSpringForce: number;
+  /**
+   * Plancher réellement dessiné. Il vient de la fiche, et le rendu le remplace
+   * par ce qu'il a mesuré sur le maillage dès que la voiture est construite :
+   * la fiche n'est qu'un repli (bancs de test, modèle qui n'a rien mesuré).
+   */
+  private floorPlate: VehicleSpec['bodyFloor'];
 
   private wheels: Wheel[];
   private steerAngle = 0;
@@ -412,6 +418,7 @@ export class Vehicle {
     spec: VehicleSpec = STOCK_SPEC,
   ) {
     this.spec = spec;
+    this.floorPlate = spec.bodyFloor;
     this.surfaceAt = opts.surfaceAt ?? (() => ASPHALT);
     this.floorAt = opts.floorAt ?? null;
     this.drivetrain = new Drivetrain({
@@ -574,6 +581,15 @@ export class Vehicle {
     }
     this.steerAngle = 0;
     this.flippedTimer = 0;
+  }
+
+  /**
+   * Plancher mesuré sur la caisse dessinée, remis par le rendu. Il remplace
+   * celui de la fiche : c'est la géométrie affichée qui doit rester hors du
+   * sol, et elle seule sait où elle est.
+   */
+  setBodyFloor(floor: VehicleSpec['bodyFloor']): void {
+    if (floor) this.floorPlate = floor;
   }
 
   /** Restores a recorded velocity, e.g. when a rewind is released. */
@@ -1104,91 +1120,92 @@ export class Vehicle {
    * c'est bien un vibreur qu'on avale, pas un mur.
    */
   private guardBodyFloor(world: RAPIER.World, dt: number): void {
-    const floor = this.spec.bodyFloor;
+    const floor = this.floorPlate;
     if (!floor) return;
-    let q = this.rotation;
-    let up = upOf(q);
+    const pos = this.position;
+    const q = this.rotation;
+    const up = upOf(q);
     // Sur le flanc ou le toit, c'est le collider qui porte (CHASSIS_ROLLED) :
     // relever le plancher y ferait sauter la voiture debout.
     if (up.y <= ROLLED_UP_DOT) return;
-    for (let pass = 0; pass < 2; pass++) {
-      const pos = this.position;
-      const v = this.body.linvel();
-      const w = this.body.angvel();
-      const linear = vec3(v.x, v.y, v.z);
-      const angular = vec3(w.x, w.y, w.z);
-      // Ce que le coin descend pendant le pas s'ajoute à sa pénétration : sans
-      // cette part, un plancher encore 2 mm au-dessus du sol le traversait de
-      // 4 mm dans le pas suivant (la caisse plonge à 0,4 m/s au début d'un
-      // freinage à 135 km/h), et la garde ne le rattrapait qu'après coup.
-      let deepest = 0;
-      let deepestInto = 0;
-      let deepestPoint: Vec3 | null = null;
-      let deepestNormal: Vec3 | null = null;
-      for (const sx of [-floor.halfX, floor.halfX]) {
-        for (const sz of [floor.zMin, floor.zMax]) {
-          const point = add(pos, rotate(q, vec3(sx, floor.y, sz)));
-          const origin = {
-            x: point.x + up.x * FLOOR_PROBE,
-            y: point.y + up.y * FLOOR_PROBE,
-            z: point.z + up.z * FLOOR_PROBE,
-          };
-          const hit = world.castRayAndGetNormal(
-            new RAPIER.Ray(origin, { x: -up.x, y: -up.y, z: -up.z }),
-            FLOOR_PROBE * 2,
-            true,
-            undefined,
-            undefined,
-            this.collider,
-            this.body,
-          );
-          // `toi` nul : l'origine du rayon est dans un solide (un muret, un
-          // décor), pas au-dessus d'un sol. Ce n'est pas un plancher qui
-          // touche, et le prendre pour tel ferait sauter la voiture d'un
-          // demi-mètre.
-          if (!hit || hit.timeOfImpact <= 0 || hit.normal.y < GROUND_NORMAL_MIN) continue;
-          // Direction unitaire : la portée est une distance, et la pénétration
-          // se lit directement en retirant la sonde. Elle est négative tant
-          // que le coin est au-dessus du sol.
-          const penetration = Math.min(FLOOR_PROBE - hit.timeOfImpact, FLOOR_MAX_SINK);
-          const normal = vec3(hit.normal.x, hit.normal.y, hit.normal.z);
-          const arm = sub(point, pos);
-          const into = dot(add(linear, cross(angular, arm)), normal);
-          const sink = penetration + Math.max(0, -into) * dt;
-          if (sink > deepest) {
-            deepest = sink;
-            deepestInto = into;
-            deepestPoint = point;
-            deepestNormal = normal;
-          }
+    const v = this.body.linvel();
+    const w = this.body.angvel();
+    const linear = vec3(v.x, v.y, v.z);
+    const angular = vec3(w.x, w.y, w.z);
+
+    // Chaque coin est sondé **là où il sera à la fin du pas**, pas là où il
+    // est : à 135 km/h la caisse avance de 31 cm par pas, donc un coin franchit
+    // l'arête d'un vibreur à l'intérieur d'un pas. Sonder la position courante
+    // ne voyait la marche qu'au pas suivant, et la caisse avait déjà traversé
+    // de 2 mm (vibreur de 8 cm) à 21 mm (10 cm). La prédiction, elle, donne
+    // exactement la correction à appliquer maintenant : sur un sol qui monte,
+    // le coin monte avec la route, donc rien ne se déclenche à tort.
+    let sink = 0;
+    let contactPoint: Vec3 | null = null;
+    let contactNormal: Vec3 | null = null;
+    let contactInto = 0;
+    for (const sx of [-floor.halfX, floor.halfX]) {
+      for (const sz of [floor.zMin, floor.zMax]) {
+        const point = add(pos, rotate(q, vec3(sx, floor.y, sz)));
+        const arm = sub(point, pos);
+        const pointVel = add(linear, cross(angular, arm));
+        const future = add(point, {
+          x: pointVel.x * dt,
+          y: pointVel.y * dt,
+          z: pointVel.z * dt,
+        });
+        const origin = {
+          x: future.x + up.x * FLOOR_PROBE,
+          y: future.y + up.y * FLOOR_PROBE,
+          z: future.z + up.z * FLOOR_PROBE,
+        };
+        const hit = world.castRayAndGetNormal(
+          new RAPIER.Ray(origin, { x: -up.x, y: -up.y, z: -up.z }),
+          FLOOR_PROBE * 2,
+          true,
+          undefined,
+          undefined,
+          this.collider,
+          this.body,
+        );
+        // `toi` nul : l'origine du rayon est dans un solide (un muret, un
+        // décor), pas au-dessus d'un sol. Ce n'est pas un plancher qui touche,
+        // et le prendre pour tel ferait sauter la voiture d'un demi-mètre.
+        if (!hit || hit.timeOfImpact <= 0 || hit.normal.y < GROUND_NORMAL_MIN) continue;
+        // Direction unitaire : la portée est une distance, et la pénétration
+        // se lit directement en retirant la sonde.
+        const depth = Math.min(FLOOR_PROBE - hit.timeOfImpact, FLOOR_MAX_SINK);
+        if (depth > sink) {
+          sink = depth;
+          contactPoint = point;
+          contactNormal = vec3(hit.normal.x, hit.normal.y, hit.normal.z);
+          contactInto = dot(pointVel, contactNormal);
         }
       }
-      if (deepest <= 0 || !deepestPoint || !deepestNormal) return;
+    }
+    if (sink <= 0 || !contactPoint || !contactNormal) return;
 
-      const normal = deepestNormal;
-      const lift = deepest + FLOOR_SKIN;
-      this.body.setTranslation(
-        {
-          x: pos.x + normal.x * lift,
-          y: pos.y + normal.y * lift,
-          z: pos.z + normal.z * lift,
-        },
+    const normal = contactNormal;
+    const lift = sink + FLOOR_SKIN;
+    this.body.setTranslation(
+      {
+        x: pos.x + normal.x * lift,
+        y: pos.y + normal.y * lift,
+        z: pos.z + normal.z * lift,
+      },
+      true,
+    );
+    if (contactInto < 0) {
+      // Impulsion au point de contact : la caisse se redresse au lieu de
+      // s'écraser à plat, exactement comme une plaque qui touche un vibreur.
+      const j = -contactInto * this.spec.mass;
+      this.body.applyImpulseAtPoint(
+        { x: normal.x * j, y: normal.y * j, z: normal.z * j },
+        contactPoint,
         true,
       );
-      if (deepestInto < 0) {
-        // Impulsion au point de contact : la caisse se redresse au lieu de
-        // s'écraser à plat, exactement comme une plaque qui touche un vibreur.
-        const j = -deepestInto * this.spec.mass;
-        this.body.applyImpulseAtPoint(
-          { x: normal.x * j, y: normal.y * j, z: normal.z * j },
-          deepestPoint,
-          true,
-        );
-      }
-      if (pass === 0) this.floorStrikes++;
-      q = this.rotation;
-      up = upOf(q);
     }
+    this.floorStrikes++;
   }
 
   /**
