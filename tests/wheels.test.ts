@@ -77,6 +77,16 @@ test('le moyeu physique tombe sur le bas du pneu dessiné', () => {
   near(layout.offset[2], -9 * SCALE, 'translation en z');
 });
 
+test('la pose du kart tombe sur les cotes physiques', () => {
+  // Les groupes de roues du rendu sont posés sur les moyeux de la pose ; la
+  // physique, elle, pose ses points de contact à ±voie/2 et ±empattement/2. Si
+  // les deux divergent, les roues dessinées braquent et appuient à côté.
+  const layout = wheelLayout({ spec: SPEC, body: BODY, axleZ: null, picks: null, pose: POSE });
+  const halfTrack = (Math.abs(layout.hubs[0][0]) + Math.abs(layout.hubs[2][0])) / 2;
+  near(halfTrack, SPEC.track / 2, 'demi-voie');
+  near(Math.abs(layout.hubs[0][2]), SPEC.wheelbase / 2, 'demi-empattement');
+});
+
 test('sans pose, la mesure donne les moyeux, et la fiche le dernier mot', () => {
   const measured = wheelLayout({ spec: SPEC, body: BODY, axleZ: 48, picks: BAD_PICKS, pose: null });
   near(measured.hubs[0][0], -27 * SCALE, 'moyeu mesuré en x');
