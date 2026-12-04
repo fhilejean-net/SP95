@@ -42,8 +42,6 @@ const MAX_STEP = 0.3;
 const LIMIT_PASSES = 3;
 /** Deux sommets plus proches que ça sont le même point du maillage. */
 const WELD = 0.01;
-/** Bucket de la requête de cote, en mètres. */
-const QUERY_CELL = 8;
 /** Épaisseur au-dessus du sol en dessous de laquelle rien ne peut bloquer. */
 const PHANTOM_MIN_LIFT = 0.08;
 /** Au-delà, ce n'est plus un obstacle posé sur la piste (pont, passerelle). */
@@ -516,67 +514,6 @@ export function buildRoadMesh(meshes: THREE.Mesh[]): RoadSurface {
 }
 
 export type RoadQuery = (x: number, z: number, reference?: number) => number | null;
-
-/**
- * Cote de la piste sous un point, lue sur la trame de collision elle-même.
- *
- * `reference` est la cote de ce qui interroge — le moyeu d'une roue. Seule une
- * surface à sa hauteur ou en dessous est retenue : sous le pont, la roue lit le
- * tablier bas, et sur le pont le tablier haut. Sans cette référence, une carte
- * unique mélangeait les deux niveaux et renvoyait 25 m d'écart d'un échantillon
- * au suivant.
- */
-export function createRoadQuery(surface: RoadSurface): RoadQuery {
-  const { vertices, indices } = surface;
-  const buckets = new Map<number, number[]>();
-  const keyOf = (i: number, j: number): number => (i + 100000) * 1000000 + (j + 100000);
-  for (let t = 0; t < surface.triangles; t++) {
-    const a = indices[t * 3];
-    const b = indices[t * 3 + 1];
-    const c = indices[t * 3 + 2];
-    const minX = Math.min(vertices[a * 3], vertices[b * 3], vertices[c * 3]);
-    const maxX = Math.max(vertices[a * 3], vertices[b * 3], vertices[c * 3]);
-    const minZ = Math.min(vertices[a * 3 + 2], vertices[b * 3 + 2], vertices[c * 3 + 2]);
-    const maxZ = Math.max(vertices[a * 3 + 2], vertices[b * 3 + 2], vertices[c * 3 + 2]);
-    for (let gx = Math.floor(minX / QUERY_CELL); gx <= Math.floor(maxX / QUERY_CELL); gx++) {
-      for (let gz = Math.floor(minZ / QUERY_CELL); gz <= Math.floor(maxZ / QUERY_CELL); gz++) {
-        const key = keyOf(gx, gz);
-        const list = buckets.get(key);
-        if (list) list.push(t);
-        else buckets.set(key, [t]);
-      }
-    }
-  }
-
-  return (x, z, reference) => {
-    const list = buckets.get(keyOf(Math.floor(x / QUERY_CELL), Math.floor(z / QUERY_CELL)));
-    if (!list) return null;
-    const ceiling = reference === undefined ? Infinity : reference + 0.05;
-    let best = -Infinity;
-    for (const t of list) {
-      const a = indices[t * 3];
-      const b = indices[t * 3 + 1];
-      const c = indices[t * 3 + 2];
-      const ax = vertices[a * 3];
-      const ay = vertices[a * 3 + 1];
-      const az = vertices[a * 3 + 2];
-      const bx = vertices[b * 3];
-      const by = vertices[b * 3 + 1];
-      const bz = vertices[b * 3 + 2];
-      const cx = vertices[c * 3];
-      const cy = vertices[c * 3 + 1];
-      const cz = vertices[c * 3 + 2];
-      const denom = (bz - cz) * (bx - ax) - (bx - cx) * (bz - az);
-      if (Math.abs(denom) < 1e-9) continue;
-      const alpha = ((z - bz) * (bx - ax) - (x - ax) * (bx - cx)) / denom;
-      const beta = ((cz - bz) * (x - ax) - (cx - bx) * (z - bz)) / denom;
-      if (alpha < -1e-4 || beta < -1e-4 || alpha + beta > 1 + 1e-4) continue;
-      const height = ay + (by - ay) * alpha + (cy - ay) * beta;
-      if (height <= ceiling && height > best) best = height;
-    }
-    return best === -Infinity ? null : best;
-  };
-}
 
 export interface TrimmedMesh {
   material: string;

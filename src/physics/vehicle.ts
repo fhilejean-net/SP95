@@ -550,7 +550,21 @@ export class Vehicle {
       const floor = this.floorAt(under.x, under.z, under.y);
       if (floor !== null && under.y < floor - RESCUE_DEPTH) {
         const rest = this.spec.rideHeight + this.spec.wheelRadius - 0.12 + 0.04;
+        // On la repose **debout**, pas seulement plus haut : la translation
+        // seule gardait le tonneau, et la voiture ressortait sur le toit au
+        // milieu de la piste. Un saut normal ne descend jamais sous la
+        // surface, donc ce cas est toujours une chute à travers le décor et
+        // rendre l'assiette ne peut pas interrompre un saut. Le cap est
+        // conservé ; l'inclinaison et la rotation, non.
+        const q = this.rotation;
+        const yaw = Math.atan2(2 * (q.w * q.y + q.x * q.z), 1 - 2 * (q.y * q.y + q.z * q.z));
         this.body.setTranslation({ x: under.x, y: floor + rest, z: under.z }, true);
+        this.body.setRotation(
+          { x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) },
+          true,
+        );
+        this.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+        this.flippedTimer = 0;
         const v = this.body.linvel();
         this.body.setLinvel({ x: v.x, y: Math.max(0, v.y), z: v.z }, true);
       }

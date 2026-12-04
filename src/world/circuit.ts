@@ -196,14 +196,13 @@ export function vergeHeight(y: number, level: number, distance: number): number 
 /**
  * Cote d'une trame roulable sous un point, avec un test barycentrique correct.
  *
- * `createRoadQuery` (roadSurface.ts) utilise un jeu de coordonnées barycentriques
- * qui n'est valable que pour une seule orientation de triangle : pour l'autre, il
- * accepte des points situés jusqu'à une case (3 m) en dehors du triangle. La
- * requête rendait alors la cote d'une cellule voisine, avec 10 à 20 cm d'écart.
- * Le nivellement du bas-côté s'appuyait dessus : l'herbe remontait au-dessus de
- * l'asphalte par endroits et la roue y butait en sortie de virage. Ici les
- * coordonnées sont normalisées (alpha pour a, beta pour b, le reste pour c), donc
- * le test est indépendant du sens d'enroulement du triangle.
+ * C'est l'unique lecture de cote de piste du jeu : roues, filet de secours et
+ * nivellement du bas-côté passent tous par elle. La copie qui vivait dans
+ * `roadSurface.ts` utilisait des coordonnées barycentriques valables pour une
+ * seule orientation de triangle — elle a été supprimée plutôt que corrigée,
+ * pour qu'il n'en reste qu'une. Ici les coordonnées sont normalisées (alpha
+ * pour a, beta pour b, le reste pour c), donc le test est indépendant du sens
+ * d'enroulement du triangle.
  */
 export function createSurfaceQuery(
   surface: RoadSurface,
@@ -499,7 +498,14 @@ export async function buildCircuit(
   // inventait des rampes à 52 % entre deux tuiles (les bosses au volant). La
   // roue lit maintenant les triangles de l'asphalte, soudés et redressés :
   // exactement la surface que le joueur voit, sans trou ni bosse ajoutée.
-  const road = buildRoadMesh(asphaltMeshes.filter((mesh) => TRACK_IMAGES.test(nameOf(mesh))));
+  //
+  // **Tout** l'asphalte roulable, vibreurs compris (`grdr`) : les exclure
+  // laissait leurs 3 400 m² sans collision à leur propre cote. La roue y lisait
+  // la trame d'herbe, 2 cm sous l'asphalte et bien plus sous un vibreur relevé :
+  // la voiture s'enfonçait dans le vibreur puis remontait dessus d'un coup. Ce
+  // sont des surfaces de piste, pas du décor — seules les bandes de gomme et les
+  // graviers restent dehors.
+  const road = buildRoadMesh(asphaltMeshes);
   // Plus de variante « sans enfoncement des quads de bord » : la surface brute
   // n'a pas de quads de bord. Elle sert de cote de référence pour la couronne
   // d'herbe et pour mesurer ce qui flotte au-dessus de la chaussée.
@@ -518,8 +524,9 @@ export async function buildCircuit(
   const apronQuery = createSurfaceQuery(roadApron);
   const roadQuery = createSurfaceQuery(road);
   console.log(
-    `Piste : ${road.triangles} triangles d'asphalte sur ${road.decks} maillages, pente max ` +
-      `${road.maxGrade.toFixed(1)} %, ${road.dropped} faces non roulables écartées`,
+    `Piste : ${road.triangles} triangles roulables (asphalte et vibreurs) sur ` +
+      `${road.decks} maillages, pente max ${road.maxGrade.toFixed(1)} %, ` +
+      `${road.dropped} faces non roulables écartées`,
   );
   if (hiddenPrimitives.length) {
     console.log(`Circuit : primitives sans texture retirées (${hiddenPrimitives.join(', ')})`);

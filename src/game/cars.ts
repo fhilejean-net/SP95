@@ -660,20 +660,24 @@ export const CARS: CarDef[] = [
     origin: 'Kart de location, moteur changé',
     // Ré-exporté sans simplification (22 060 triangles) : 9,5 → 2,5 Mo.
     model: 'models/vehicles/go_kart_opt.glb',
-    // Le kart est authoré nez vers -Z, comme la F1 et la Supra : le demi-tour
-    // le faisait rouler en marche arrière (le pare-chocs arrière passait
-    // devant).
-    yaw: 0,
-    // Cotes des quatre roues relevées sur le GLB (centimètres) : essieu avant
-    // à z = -60, essieu arrière à z = +42, pneus de 13,9 cm de rayon. La
-    // détection par k-moyennes s'était trompée de 18 cm en long et de 10 cm en
-    // large, d'où les roues procédurales posées entre les vraies. Le repli les
-    // pose ici et découpe les roues d'origine autour.
+    // Le kart est authoré nez vers +Z : sur la vue de côté, le volant, le
+    // siège et le numéro regardent +Z, et l'essieu large est derrière. Le jeu,
+    // lui, avance vers -Z — sans ce demi-tour, le kart roule en marche arrière
+    // et la caméra de poursuite voit son pare-chocs avant.
+    yaw: Math.PI,
+    // Cotes des quatre roues relevées sur le GLB (centimètres), repère du
+    // modèle : essieu avant à z = +42 (voie de 96 cm), essieu arrière à
+    // z = -60 (voie de 106 cm, la plus large, comme sur un vrai kart), pneus de
+    // 13,9 cm de rayon. La détection par k-moyennes s'était trompée de 18 cm en
+    // long et de 10 cm en large, d'où les roues procédurales posées entre les
+    // vraies ; le repli les pose ici et découpe les roues d'origine autour.
+    // Les cotes ci-dessous sont dans le repère **après** le demi-tour : avant
+    // z = +42 → -42, arrière z = -60 → +60, les x suivent le même demi-tour.
     fallbackWheels: [
-      { x: -53.0, z: -60.0, radius: 13.9, halfWidth: 8.4 },
-      { x: 53.0, z: -60.0, radius: 13.9, halfWidth: 8.4 },
-      { x: -48.0, z: 42.0, radius: 13.9, halfWidth: 8.4 },
-      { x: 48.0, z: 42.0, radius: 13.9, halfWidth: 8.4 },
+      { x: -53.0, z: -42.0, radius: 13.9, halfWidth: 8.4 },
+      { x: 53.0, z: -42.0, radius: 13.9, halfWidth: 8.4 },
+      { x: -48.0, z: 60.0, radius: 13.9, halfWidth: 8.4 },
+      { x: 48.0, z: 60.0, radius: 13.9, halfWidth: 8.4 },
     ],
     spec: {
       ...STOCK_SPEC,

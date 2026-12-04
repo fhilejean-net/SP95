@@ -910,6 +910,32 @@ test('a car that ends up under the track is put back on the surface', async () =
   assert.ok(car.position.y > 0.2, `the car stayed under the track (y=${car.position.y.toFixed(2)})`);
 });
 
+test('a car rescued from under the track comes back on its wheels', async () => {
+  // Le filet ne faisait que remonter la caisse : une voiture passée sous la
+  // piste sur le toit ressortait sur le toit, au milieu de la piste. Le
+  // dépannage doit aussi rendre l'assiette.
+  const world = await makeWorld();
+  world.timestep = 1 / 60;
+  const slab = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
+  world.createCollider(
+    RAPIER.ColliderDesc.cuboid(60, 0.3, 60).setCollisionGroups((GROUP_GROUND << 16) | GROUP_GROUND),
+    slab,
+  );
+  const rx7 = CARS.find((c) => c.id === 'rx7')!;
+  const car = new Vehicle(world, { x: 0, y: -1, z: 0, heading: 0, floorAt: () => 0 }, rx7.spec);
+  // Sur le toit, et toujours en train de descendre.
+  car.body.setRotation({ x: 1, y: 0, z: 0, w: 0 }, true);
+  car.body.setLinvel({ x: 0, y: -2, z: 0 }, true);
+  for (let i = 0; i < 30; i++) {
+    car.step(TICK, NEUTRAL_INPUT, world);
+    world.step();
+  }
+  const q = car.rotation;
+  const upY = 1 - 2 * (q.x * q.x + q.z * q.z);
+  assert.ok(car.position.y > 0.2, `the car stayed under the track (y=${car.position.y.toFixed(2)})`);
+  assert.ok(upY > 0.9, `the rescued car is still upside down (up.y=${upY.toFixed(2)})`);
+});
+
 test('a landing behaves the same at 0, 60, 120 and 200 km/h', async () => {
   // Le cas rapporté : la voiture retombe sur deux roues, aucun rayon ne porte et
   // elle finissait sous la piste. On rejoue exactement ça à quatre vitesses,
