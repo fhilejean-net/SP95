@@ -495,7 +495,15 @@ function buildFallbackCar(
       low.expandByObject(mesh);
     }
     if (!low.isEmpty()) {
-      const band = new THREE.Box3();
+      // Deux bandes, parce qu'elles ne mesurent pas la même chose : la largeur
+      // est celle du **plancher** (1 cm au-dessus du point bas), la longueur
+      // celle de la carrosserie basse (2 cm). Prendre la largeur à 2 cm donnait
+      // 1,24 m — la largeur des pods, qui débordent de 11 cm au-delà des roues :
+      // un trottoir sous un pod soulevait alors une caisse que ses roues
+      // n'avaient jamais touché, et le roulis+levée se renvoyait la balle
+      // jusqu'à 0,6 m de haut.
+      const pan = new THREE.Box3();
+      const skirt = new THREE.Box3();
       const point = new THREE.Vector3();
       for (const child of group.children) {
         const mesh = child as THREE.Mesh;
@@ -503,14 +511,15 @@ function buildFallbackCar(
         if (!attribute) continue;
         for (let i = 0; i < attribute.count; i++) {
           point.fromBufferAttribute(attribute, i);
-          if (point.y < low.min.y + 0.06) band.expandByPoint(point);
+          if (point.y < low.min.y + 0.01) pan.expandByPoint(point);
+          if (point.y < low.min.y + 0.02) skirt.expandByPoint(point);
         }
       }
       bodyFloor = {
         y: low.min.y,
-        halfX: Math.max(Math.abs(band.min.x), Math.abs(band.max.x)),
-        zMin: band.min.z,
-        zMax: band.max.z,
+        halfX: Math.max(Math.abs(pan.min.x), Math.abs(pan.max.x)),
+        zMin: skirt.min.z,
+        zMax: skirt.max.z,
       };
     }
   }

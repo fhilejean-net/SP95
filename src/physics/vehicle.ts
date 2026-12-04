@@ -1112,12 +1112,11 @@ export class Vehicle {
    * chaque raccord (voir CHASSIS_LIFT).
    *
    * On mesure donc le plan du plancher **dessiné** sous ses quatre coins, et on
-   * le repose sur le sol comme une vraie plaque : correction de position de la
-   * pénétration (plus la distance que le corps parcourrait dans le pas, pour
-   * qu'un atterrissage rapide ne traverse pas d'une image), puis vitesse
-   * normale du point annulée pour qu'il ne s'enfonce pas au pas suivant. La
-   * translation est rigide : les ressorts, eux, continuent de travailler, et
-   * c'est bien un vibreur qu'on avale, pas un mur.
+   * le repose sur le sol comme une vraie plaque : correction de position sur la
+   * pénétration que le coin aura à la fin du pas, puis vitesse d'enfoncement
+   * annulée. Rien de plus — pas d'impulsion, pas de couple : la correction est
+   * dissipative, la translation est rigide et les ressorts continuent de
+   * travailler. C'est un vibreur qu'on avale, pas un mur.
    */
   private guardBodyFloor(world: RAPIER.World, dt: number): void {
     const floor = this.floorPlate;
@@ -1143,7 +1142,6 @@ export class Vehicle {
     let sink = 0;
     let contactPoint: Vec3 | null = null;
     let contactNormal: Vec3 | null = null;
-    let contactInto = 0;
     for (const sx of [-floor.halfX, floor.halfX]) {
       for (const sz of [floor.zMin, floor.zMax]) {
         const point = add(pos, rotate(q, vec3(sx, floor.y, sz)));
@@ -1179,7 +1177,6 @@ export class Vehicle {
           sink = depth;
           contactPoint = point;
           contactNormal = vec3(hit.normal.x, hit.normal.y, hit.normal.z);
-          contactInto = dot(pointVel, contactNormal);
         }
       }
     }
@@ -1195,13 +1192,21 @@ export class Vehicle {
       },
       true,
     );
-    if (contactInto < 0) {
-      // Impulsion au point de contact : la caisse se redresse au lieu de
-      // s'écraser à plat, exactement comme une plaque qui touche un vibreur.
-      const j = -contactInto * this.spec.mass;
-      this.body.applyImpulseAtPoint(
-        { x: normal.x * j, y: normal.y * j, z: normal.z * j },
-        contactPoint,
+    // Correction **dissipative** : on annule la vitesse qui entre dans le sol,
+    // rien de plus. Une impulsion au coin, elle, se calcule avec la masse
+    // entière alors que le moment d'inertie en bout de caisse n'en vaut qu'une
+    // fraction : elle pompait de l'énergie à chaque contact. Mesuré sur un
+    // trottoir de 10 cm effleuré par le débord : le kart montait à 0,37 m,
+    // roulait et partait à 423 km/h.
+    const lin = this.body.linvel();
+    const into = lin.x * normal.x + lin.y * normal.y + lin.z * normal.z;
+    if (into < 0) {
+      this.body.setLinvel(
+        {
+          x: lin.x - normal.x * into,
+          y: lin.y - normal.y * into,
+          z: lin.z - normal.z * into,
+        },
         true,
       );
     }

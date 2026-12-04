@@ -263,3 +263,75 @@ test('le plancher du kart ne traverse pas un vibreur freiné à 135 km/h', async
       `à ${speedAtKerb.toFixed(0)} km/h`,
   );
 });
+
+test('un trottoir sous le débord de la caisse ne soulève pas le kart', async () => {
+  // Le kart fait 1,24 m de large pour 1,01 m de voie : ses pods débordent de
+  // 11 cm au-delà des roues. Protéger ce débord faisait monter la caisse — le
+  // roulis la posait sur le trottoir, la garde la relevait, et les deux se
+  // renvoyaient la balle jusqu'à 0,6 m de haut, kart sur le flanc à 3 km/h.
+  // Le plancher protégé est celui du pan, entre les roues (x ±0,47 m).
+  await RAPIER.init();
+  const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
+  world.timestep = TICK;
+  const verts: number[] = [];
+  const index: number[] = [];
+  // Route jusqu'à x = 0,6 m, trottoir à +10 cm au-delà : le pod (0,62) est
+  // au-dessus, le pneu (0,589) non.
+  const slab = (xFrom: number, xTo: number, y: number): void => {
+    const rows = 981;
+    const cols = 41;
+    const base = verts.length / 3;
+    for (let i = 0; i < rows; i++) {
+      const z = 80 - i;
+      for (let j = 0; j < cols; j++) verts.push(xFrom + ((xTo - xFrom) * j) / (cols - 1), y, z);
+    }
+    for (let i = 0; i < rows - 1; i++) {
+      for (let j = 0; j < cols - 1; j++) {
+        const a = base + i * cols + j;
+        index.push(a, a + cols, a + 1, a + 1, a + cols, a + cols + 1);
+      }
+    }
+  };
+  slab(-20, 0.6, 0);
+  slab(0.6, 20, 0.1);
+  const ground = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
+  world.createCollider(
+    RAPIER.ColliderDesc.trimesh(new Float32Array(verts), new Uint32Array(index))
+      .setFriction(1)
+      .setCollisionGroups((GROUP_GROUND << 16) | 0xffff),
+    ground,
+  );
+
+  const car = new Vehicle(world, { x: 0, y: 0.6, z: 0, heading: 0 }, kartSpec());
+  const idle: VehicleInput = { throttle: 0, brake: 0, steer: 0, handbrake: false, riderLean: 0 };
+  for (let i = 0; i < Math.round(4 / TICK); i++) {
+    car.step(TICK, idle, world);
+    world.step();
+  }
+  let low = Infinity;
+  let high = -Infinity;
+  for (let i = 0; i < Math.round(2 / TICK); i++) {
+    car.step(TICK, idle, world);
+    world.step();
+    low = Math.min(low, car.position.y);
+    high = Math.max(high, car.position.y);
+  }
+  assert.ok(
+    high - low < 0.001,
+    `à l'arrêt au-dessus du trottoir, la caisse oscille de ${((high - low) * 1000).toFixed(1)} mm`,
+  );
+  assert.equal(car.floorStrikes, 0, 'un trottoir sous le débord ne doit pas toucher le plancher');
+
+  const full: VehicleInput = { throttle: 1, brake: 0, steer: 0, handbrake: false, riderLean: 0 };
+  let tilt = 1;
+  for (let i = 0; i < Math.round(16 / TICK); i++) {
+    car.step(TICK, full, world);
+    world.step();
+    if (car.position.z < -300) break;
+    const q = car.rotation;
+    if (i > 240) tilt = Math.min(tilt, 1 - 2 * (q.x * q.x + q.z * q.z));
+  }
+  assert.ok(tilt > 0.99, `le kart se couche contre le trottoir (up.y ${tilt.toFixed(2)})`);
+  assert.ok(car.speed * 3.6 > 130, `le kart n'avance plus : ${(car.speed * 3.6).toFixed(0)} km/h`);
+  assert.equal(car.floorStrikes, 0, 'longer le trottoir ne doit pas relever la caisse');
+});
