@@ -29,7 +29,7 @@ export interface CarDef {
    * `scripts/analyze-car.mjs` sur go_kart_opt.glb ; les voies sont celles de la
    * fiche.
    */
-  fallbackWheels?: { x: number; z: number; radius: number; halfWidth?: number }[];
+  wheelPose?: { x: number; z: number; radius: number; halfWidth?: number }[];
   spec: VehicleSpec;
 }
 
@@ -675,7 +675,7 @@ export const CARS: CarDef[] = [
     // l'arrière à z = +60. La détection par k-moyennes s'était trompée de 18 cm
     // en long et de 10 cm en large, et la mesure par le sol prenait des bouts
     // de pare-chocs pour des pneus : cette pose est la seule source fiable.
-    fallbackWheels: [
+    wheelPose: [
       { x: -48.0, z: -42.0, radius: 13.9, halfWidth: 8.4 },
       { x: 48.0, z: -42.0, radius: 13.9, halfWidth: 8.4 },
       { x: -53.0, z: 60.0, radius: 13.9, halfWidth: 8.4 },

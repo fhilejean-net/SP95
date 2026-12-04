@@ -404,12 +404,11 @@ function buildFallbackCar(
   const halfTrack = spec.track / 2;
   const halfBase = spec.wheelbase / 2;
 
-  // Les moyeux mesurés valent mieux que la fiche : sur le kart, la voie de la
-  // fiche (1,06 m) posait les roues procédurales 10 cm à l'extérieur des roues
-  // dessinées, et le découpage, visant ce mauvais cercle, laissait les quatre
-  // roues du GLB dans la carrosserie. On voyait donc huit roues, dont quatre
-  // empilées à l'arrière. On monte et on découpe maintenant sur les moyeux du
-  // modèle (0,858 m de voie, 0,727 m d'empattement, rayon 0,139 m).
+  // La pose explicite passe avant la mesure. Ensuite, une mesure vaut mieux
+  // que la fiche : sur le kart, le repli posait ses roues aux cotes de la
+  // fiche pendant que celles du GLB restaient dans la carrosserie, et l'on
+  // voyait huit roues, dont deux paires empilées. Quand la détection échoue
+  // vraiment, on monte et on découpe donc sur les moyeux mesurés du modèle.
   const measured = picks && picks.length === 4 ? picks : null;
   const pose = wheelPose && wheelPose.length === 4 ? wheelPose : null;
   const axle = pose ? (pose[0].z + pose[2].z) / 2 : axleZ ?? centre.z;
@@ -442,9 +441,10 @@ function buildFallbackCar(
           new THREE.Vector3(-halfTrack, hubY, halfBase),
           new THREE.Vector3(halfTrack, hubY, halfBase),
         ];
-  // La demi-largeur suit la roue mesurée quand elle existe. La valeur
-  // procédurale (0,16 m de large) était plus du double de la roue du kart : le
-  // cylindre de découpe rabotait les flancs de caisse autour d'elle.
+  // La demi-largeur suit la roue mesurée quand elle existe. Sans elle, le
+  // cylindre de découpe tolérait ±0,168 m autour du moyeu, soit le double de
+  // la demi-largeur réelle d'une roue de kart (0,084 m) : il rabotait les
+  // flancs de caisse autour d'elle.
   const halfWidth = pose
     ? Math.abs(pose[0].halfWidth ?? pose[0].radius) * scale
     : Math.max(0.08, radius * 0.275);
@@ -703,10 +703,11 @@ export async function loadCarVisual(def: CarDef, spec: VehicleSpec): Promise<Car
   // Une pose explicite est **la** référence, pas un dernier recours : sur le
   // kart, la mesure par le sol gonfle le rayon (18,9 au lieu de 13,9) et le
   // découpage emportait des bouts de pare-chocs, qui tournaient ensuite avec
-  // la jante. Les essieux du GLB sont connus ; on s'y tient.
-  if (def.fallbackWheels) {
-    console.log(`${def.id}: pose de roues explicite — ${def.fallbackWheels.length} essieux du modèle`);
-    return buildFallbackCar(spec, meshes, geometries, body, null, null, def.fallbackWheels);
+  // la jante. Les essieux du GLB sont connus ; on s'y tient. C'est le seul
+  // appel qui lit `def.wheelPose` : la détection ne le voit jamais.
+  if (def.wheelPose) {
+    console.log(`${def.id}: pose de roues explicite — ${def.wheelPose.length} essieux du modèle`);
+    return buildFallbackCar(spec, meshes, geometries, body, null, null, def.wheelPose);
   }
 
   // Le volant, la roue de secours et les roues des portières vivent dans la
@@ -865,7 +866,7 @@ export async function loadCarVisual(def: CarDef, spec: VehicleSpec): Promise<Car
         body,
         measuredAxleZ,
         measuredPicks,
-        def.fallbackWheels ?? null,
+        null,
       );
     }
     hubs = detected.map((pick) => new THREE.Vector3(pick.hub[0], pick.hub[1], pick.hub[2]));
