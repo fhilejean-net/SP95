@@ -558,6 +558,13 @@ export class Vehicle {
         // conservé ; l'inclinaison et la rotation, non.
         const q = this.rotation;
         const yaw = Math.atan2(2 * (q.w * q.y + q.x * q.z), 1 - 2 * (q.y * q.y + q.z * q.z));
+        // Une ligne avec la position : sans elle, un joueur qui repasse sous
+        // la piste ne laisse aucune trace et le cas reste introuvable.
+        console.warn(
+          `Dépannage : voiture à ${(floor - under.y).toFixed(2)} m sous la piste ` +
+            `(${under.x.toFixed(1)}, ${under.z.toFixed(1)}) — remise debout sur la cote ` +
+            `${floor.toFixed(2)}`,
+        );
         this.body.setTranslation({ x: under.x, y: floor + rest, z: under.z }, true);
         this.body.setRotation(
           { x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) },

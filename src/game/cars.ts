@@ -26,7 +26,8 @@ export interface CarDef {
    * procédurales aux cotes de la fiche (voie 1,06 m) pendant que les roues
    * dessinées du GLB (voie 0,858 m) restaient dans la carrosserie : huit roues
    * visibles, dont deux paires empilées. Les essieux viennent de
-   * `scripts/analyze-car.mjs` sur go_kart_opt.glb.
+   * `scripts/analyze-car.mjs` sur go_kart_opt.glb ; les voies sont celles de la
+   * fiche.
    */
   fallbackWheels?: { x: number; z: number; radius: number; halfWidth?: number }[];
   spec: VehicleSpec;
