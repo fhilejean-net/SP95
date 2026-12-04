@@ -108,67 +108,133 @@ test('le kart plafonne à la vitesse de pointe de sa boîte', async () => {
 });
 
 
-/** Un sol en trimesh, avec une marche optionnelle de `height` à z = -300. */
-function stepWorld(stepHeight: number | null) {
-  const step = stepHeight !== null;
-  const STEP_Z = -300;
-  const STEP_H = stepHeight ?? 0;
-  const verts: number[] = [];
-  const index: number[] = [];
-  const slab = (zFrom: number, zTo: number, y: number): void => {
-    const cols = 41;
-    const rows = Math.round(zFrom - zTo) + 1;
-    const base = verts.length / 3;
-    for (let i = 0; i < rows; i++) {
-      const z = zFrom - i;
-      for (let j = 0; j < cols; j++) verts.push(-20 + j, y, z);
+type Road = (x: number, z: number) => number;
+
+/** Le vibreur des tests : une marche en travers de la piste à z = KERB_Z. */
+const KERB_Z = -300;
+
+/** Ajoute une dalle plate `[x0,x1] × [z0,z1]` à la cote `y`, au mètre. */
+function addSlab(
+  verts: number[],
+  index: number[],
+  x0: number,
+  x1: number,
+  z0: number,
+  z1: number,
+  y: number,
+): void {
+  const cols = Math.max(2, Math.round(Math.abs(x1 - x0)) + 1);
+  const rows = Math.max(2, Math.round(Math.abs(z1 - z0)) + 1);
+  const base = verts.length / 3;
+  for (let i = 0; i < rows; i++) {
+    const z = z0 + ((z1 - z0) * i) / (rows - 1);
+    for (let j = 0; j < cols; j++) verts.push(x0 + ((x1 - x0) * j) / (cols - 1), y, z);
+  }
+  for (let i = 0; i < rows - 1; i++) {
+    for (let j = 0; j < cols - 1; j++) {
+      const a = base + i * cols + j;
+      index.push(a, a + cols, a + 1, a + 1, a + cols, a + cols + 1);
     }
-    for (let i = 0; i < rows - 1; i++) {
-      for (let j = 0; j < cols - 1; j++) {
-        const a = base + i * cols + j;
-        const b = a + 1;
-        const c = a + cols;
-        const d = c + 1;
-        index.push(a, c, b, b, c, d);
-      }
-    }
-  };
-  // Deux dalles jointives à l'arête : une grille unique relierait les deux
-  // cotes par une rampe d'un mètre, et le kart la monterait sans jamais
-  // toucher la marche qu'on veut lui faire avaler.
-  slab(80, step ? STEP_Z : -900, 0);
-  if (step) slab(STEP_Z, -900, STEP_H);
+  }
+}
+
+/** Un monde sur un sol en trimesh, dans GROUP_GROUND comme celui du jeu : la
+ *  boîte du châssis ne collisionne qu'avec les murs, ce sont les rayons de
+ *  roue qui portent la voiture. Sans le groupe, le test mesurerait une
+ *  voiture posée sur sa boîte, roues pendantes. */
+function groundWorld(verts: number[], index: number[]): RAPIER.World {
   const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
   world.timestep = TICK;
-  const ground = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
-  // Le sol du jeu est dans GROUP_GROUND : la boîte de collision du châssis ne
-  // collisionne qu'avec les murs, ce sont les rayons de roue qui portent la
-  // voiture. Sans ce groupe, le cuboid du châssis repose sur la piste et les
-  // roues pendent — le test mesurerait une voiture posée sur sa boîte.
+  const body = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
   world.createCollider(
     RAPIER.ColliderDesc.trimesh(new Float32Array(verts), new Uint32Array(index))
       .setFriction(1)
       .setCollisionGroups((GROUP_GROUND << 16) | 0xffff),
-    ground,
+    body,
   );
-  const road = (z: number): number => (step && z <= STEP_Z ? STEP_H : 0);
-  return { world, road, STEP_Z, STEP_H };
+  return world;
 }
 
-/** Point le plus bas du plancher dessiné, et sa pénétration dans le sol. */
-function floorPenetration(car: Vehicle, road: (z: number) => number): number {
+/** Vibreur de `height` m en travers de la piste, ou piste plate. */
+function kerbWorld(height: number | null): { world: RAPIER.World; road: Road } {
+  const verts: number[] = [];
+  const index: number[] = [];
+  // Deux dalles jointives à l'arête : une grille unique relierait les deux
+  // cotes par une rampe d'un mètre, et le kart la monterait sans jamais
+  // toucher la marche qu'on veut lui faire avaler.
+  addSlab(verts, index, -20, 20, 80, height === null ? -900 : KERB_Z, 0);
+  if (height !== null) addSlab(verts, index, -20, 20, KERB_Z, -900, height);
+  return {
+    world: groundWorld(verts, index),
+    road: (_x, z) => (height !== null && z <= KERB_Z ? height : 0),
+  };
+}
+
+/** Bosse de `width` × `length` m et `height` m au milieu de la piste : trop
+ *  étroite pour les roues (1,01 m de voie), assez large pour le pan. C'est le
+ *  cas que quatre coins ne voient pas. */
+function bumpWorld(
+  width: number,
+  length: number,
+  height: number,
+): { world: RAPIER.World; road: Road } {
+  const verts: number[] = [];
+  const index: number[] = [];
+  addSlab(verts, index, -20, 20, 80, -900, 0);
+  addSlab(
+    verts,
+    index,
+    -width / 2,
+    width / 2,
+    KERB_Z + length / 2,
+    KERB_Z - length / 2,
+    height + 0.001,
+  );
+  const onBump = (x: number, z: number): boolean =>
+    Math.abs(x) <= width / 2 && Math.abs(z - KERB_Z) <= length / 2;
+  return { world: groundWorld(verts, index), road: (x, z) => (onBump(x, z) ? height : 0) };
+}
+
+/** Pénétration du plancher dessiné : la grille 3×3 que sonde la garde. */
+function floorPenetration(car: Vehicle, road: Road): number {
   const floor = car.spec.bodyFloor;
   assert.ok(floor, 'le kart doit déclarer le plancher de sa caisse');
-  const p = car.position;
-  const q = car.rotation;
+  const midZ = (floor.zMin + floor.zMax) / 2;
   let deepest = 0;
-  for (const sx of [-floor.halfX, floor.halfX]) {
-    for (const sz of [floor.zMin, floor.zMax]) {
-      const point = add(p, rotate(q, vec3(sx, floor.y, sz)));
-      deepest = Math.max(deepest, road(point.z) - point.y);
+  for (const sx of [-floor.halfX, 0, floor.halfX]) {
+    for (const sz of [floor.zMin, midZ, floor.zMax]) {
+      const point = add(car.position, rotate(car.rotation, vec3(sx, floor.y, sz)));
+      deepest = Math.max(deepest, road(point.x, point.z) - point.y);
     }
   }
   return deepest;
+}
+
+/** Roule jusqu'au vibreur — en freinant depuis `brakeFrom` mètres s'il le
+ *  faut — et renvoie la traversée la plus profonde et la vitesse au vibreur. */
+function crossKerb(
+  world: RAPIER.World,
+  car: Vehicle,
+  road: Road,
+  brakeFrom: number | null,
+): { deepest: number; speedAtKerb: number } {
+  const full: VehicleInput = { throttle: 1, brake: 0, steer: 0, handbrake: false, riderLean: 0 };
+  const brake: VehicleInput = { throttle: 0, brake: 1, steer: 0, handbrake: false, riderLean: 0 };
+  let deepest = 0;
+  let speedAtKerb = 0;
+  for (let i = 0; i < Math.round(24 / TICK); i++) {
+    const diving = brakeFrom !== null && car.position.z < KERB_Z + brakeFrom;
+    car.step(TICK, diving ? brake : full, world);
+    world.step();
+    if (car.position.z < KERB_Z - 8) break;
+    deepest = Math.max(deepest, floorPenetration(car, road));
+    if (Math.abs(car.position.z - KERB_Z) < 2) speedAtKerb = Math.max(speedAtKerb, car.speed * 3.6);
+  }
+  return { deepest, speedAtKerb };
+}
+
+function spawnKart(world: RAPIER.World): Vehicle {
+  return new Vehicle(world, { x: 0, y: 0.6, z: 0, heading: 0 }, kartSpec());
 }
 
 test('le plancher du kart ne traverse pas un vibreur de 5 cm à 135 km/h', async () => {
@@ -178,21 +244,8 @@ test('le plancher du kart ne traverse pas un vibreur de 5 cm à 135 km/h', async
   // passe donc sous la marche pendant que la suspension rattrape. On mesure le
   // point le plus bas du plancher **dessiné** (spec.bodyFloor, relevé sur le
   // maillage du kart) contre le dessus du vibreur, à chaque pas de calcul.
-  const { world, road, STEP_Z } = stepWorld(0.05);
-  const spec = kartSpec();
-  const car = new Vehicle(world, { x: 0, y: 0.6, z: 0, heading: 0 }, spec);
-  const input: VehicleInput = { throttle: 1, brake: 0, steer: 0, handbrake: false, riderLean: 0 };
-
-  let deepest = 0;
-  let speedAtKerb = 0;
-  for (let i = 0; i < Math.round(24 / TICK); i++) {
-    car.step(TICK, input, world);
-    world.step();
-    if (car.position.z < STEP_Z - 8) break;
-    deepest = Math.max(deepest, floorPenetration(car, road));
-    if (Math.abs(car.position.z - STEP_Z) < 2) speedAtKerb = Math.max(speedAtKerb, car.speed * 3.6);
-  }
-
+  const { world, road } = kerbWorld(0.05);
+  const { deepest, speedAtKerb } = crossKerb(world, spawnKart(world), road, null);
   assert.ok(
     speedAtKerb > 125,
     `le kart doit arriver au vibreur à sa vitesse de pointe, pas à ${speedAtKerb.toFixed(0)} km/h`,
@@ -207,22 +260,10 @@ test('le plancher du kart ne traverse pas un vibreur plus haut que sa garde au s
   // À 135 km/h la caisse a 69 mm de garde : un vibreur de 5 cm passe sous le
   // plancher, un de 10 cm non. « Ne traverse plus jamais un vibreur » veut donc
   // dire que la garde ne dépend plus de la hauteur de la marche. Le vibreur de
-  // 10 cm mesure 21 mm de traversée sans la garde : c'est le cas qui prouve
+  // 10 cm mesure 23 mm de traversée sans la garde : c'est le cas qui prouve
   // que la correction n'est pas seulement un réglage de hauteur.
-  const { world, road, STEP_Z } = stepWorld(0.1);
-  const car = new Vehicle(world, { x: 0, y: 0.6, z: 0, heading: 0 }, kartSpec());
-  const input: VehicleInput = { throttle: 1, brake: 0, steer: 0, handbrake: false, riderLean: 0 };
-
-  let deepest = 0;
-  let speedAtKerb = 0;
-  for (let i = 0; i < Math.round(24 / TICK); i++) {
-    car.step(TICK, input, world);
-    world.step();
-    if (car.position.z < STEP_Z - 8) break;
-    deepest = Math.max(deepest, floorPenetration(car, road));
-    if (Math.abs(car.position.z - STEP_Z) < 2) speedAtKerb = Math.max(speedAtKerb, car.speed * 3.6);
-  }
-
+  const { world, road } = kerbWorld(0.1);
+  const { deepest, speedAtKerb } = crossKerb(world, spawnKart(world), road, null);
   assert.ok(speedAtKerb > 125, `le kart arrive à ${speedAtKerb.toFixed(0)} km/h, pas 135`);
   assert.ok(
     deepest <= 0.0005,
@@ -235,24 +276,10 @@ test('le plancher du kart ne traverse pas un vibreur freiné à 135 km/h', async
   // Le cas qui cassait vraiment le plancher : le kart arrive à 135 km/h, freine
   // pour le virage et avale le vibreur de 5 cm en pleine plongée. La caisse
   // pique du nez, la suspension avant se comprime, et rien ne retenait le
-  // plancher — 41 mm sous le bitume sur le plat, bien plus sous la marche.
-  // Les roues sont des rayons ; seul le plancher peut porter.
-  const { world, road, STEP_Z } = stepWorld(0.05);
-  const car = new Vehicle(world, { x: 0, y: 0.6, z: 0, heading: 0 }, kartSpec());
-  const full: VehicleInput = { throttle: 1, brake: 0, steer: 0, handbrake: false, riderLean: 0 };
-  const brake: VehicleInput = { throttle: 0, brake: 1, steer: 0, handbrake: false, riderLean: 0 };
-
-  let deepest = 0;
-  let speedAtKerb = 0;
-  for (let i = 0; i < Math.round(24 / TICK); i++) {
-    const diving = car.position.z < STEP_Z + 15;
-    car.step(TICK, diving ? brake : full, world);
-    world.step();
-    if (car.position.z < STEP_Z - 8) break;
-    deepest = Math.max(deepest, floorPenetration(car, road));
-    if (Math.abs(car.position.z - STEP_Z) < 2) speedAtKerb = Math.max(speedAtKerb, car.speed * 3.6);
-  }
-
+  // plancher — 87 mm sous le bitume au moment de la marche. Les roues sont des
+  // rayons ; seul le plancher peut porter.
+  const { world, road } = kerbWorld(0.05);
+  const { deepest, speedAtKerb } = crossKerb(world, spawnKart(world), road, 15);
   assert.ok(
     speedAtKerb > 110,
     `le kart franchit le vibreur à ${speedAtKerb.toFixed(0)} km/h, trop lentement pour le cas`,
@@ -264,45 +291,37 @@ test('le plancher du kart ne traverse pas un vibreur freiné à 135 km/h', async
   );
 });
 
+test('le plancher du kart ne traverse pas une bosse étroite sous son pan', async () => {
+  // Une bosse de 30 cm de large, 30 cm de long et 10 cm de haut au milieu de la
+  // piste : les roues (x ±0,505) passent de chaque côté, le plancher non.
+  // Quatre coins à x ±0,47 ne la voient pas — 31 mm de traversée, zéro touche —
+  // une grille 3×3 la sonde au centre.
+  const { world, road } = bumpWorld(0.3, 0.3, 0.1);
+  const car = spawnKart(world);
+  const { deepest, speedAtKerb } = crossKerb(world, car, road, null);
+  assert.ok(speedAtKerb > 125, `le kart arrive à ${speedAtKerb.toFixed(0)} km/h, pas 135`);
+  assert.ok(
+    deepest <= 0.0005,
+    `le plancher passe ${(deepest * 1000).toFixed(0)} mm à travers la bosse de 10 cm ` +
+      `à ${speedAtKerb.toFixed(0)} km/h`,
+  );
+  assert.ok(car.floorStrikes > 0, 'la bosse doit toucher le plancher : sinon le test ne prouve rien');
+});
+
 test('un trottoir sous le débord de la caisse ne soulève pas le kart', async () => {
   // Le kart fait 1,24 m de large pour 1,01 m de voie : ses pods débordent de
   // 11 cm au-delà des roues. Protéger ce débord faisait monter la caisse — le
   // roulis la posait sur le trottoir, la garde la relevait, et les deux se
   // renvoyaient la balle jusqu'à 0,6 m de haut, kart sur le flanc à 3 km/h.
   // Le plancher protégé est celui du pan, entre les roues (x ±0,47 m).
-  await RAPIER.init();
-  const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
-  world.timestep = TICK;
   const verts: number[] = [];
   const index: number[] = [];
   // Route jusqu'à x = 0,6 m, trottoir à +10 cm au-delà : le pod (0,62) est
   // au-dessus, le pneu (0,589) non.
-  const slab = (xFrom: number, xTo: number, y: number): void => {
-    const rows = 981;
-    const cols = 41;
-    const base = verts.length / 3;
-    for (let i = 0; i < rows; i++) {
-      const z = 80 - i;
-      for (let j = 0; j < cols; j++) verts.push(xFrom + ((xTo - xFrom) * j) / (cols - 1), y, z);
-    }
-    for (let i = 0; i < rows - 1; i++) {
-      for (let j = 0; j < cols - 1; j++) {
-        const a = base + i * cols + j;
-        index.push(a, a + cols, a + 1, a + 1, a + cols, a + cols + 1);
-      }
-    }
-  };
-  slab(-20, 0.6, 0);
-  slab(0.6, 20, 0.1);
-  const ground = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
-  world.createCollider(
-    RAPIER.ColliderDesc.trimesh(new Float32Array(verts), new Uint32Array(index))
-      .setFriction(1)
-      .setCollisionGroups((GROUP_GROUND << 16) | 0xffff),
-    ground,
-  );
-
-  const car = new Vehicle(world, { x: 0, y: 0.6, z: 0, heading: 0 }, kartSpec());
+  addSlab(verts, index, -20, 0.6, 80, -900, 0);
+  addSlab(verts, index, 0.6, 20, 80, -900, 0.1);
+  const world = groundWorld(verts, index);
+  const car = spawnKart(world);
   const idle: VehicleInput = { throttle: 0, brake: 0, steer: 0, handbrake: false, riderLean: 0 };
   for (let i = 0; i < Math.round(4 / TICK); i++) {
     car.step(TICK, idle, world);
@@ -328,8 +347,10 @@ test('un trottoir sous le débord de la caisse ne soulève pas le kart', async (
     car.step(TICK, full, world);
     world.step();
     if (car.position.z < -300) break;
-    const q = car.rotation;
-    if (i > 240) tilt = Math.min(tilt, 1 - 2 * (q.x * q.x + q.z * q.z));
+    if (i > 240) {
+      const q = car.rotation;
+      tilt = Math.min(tilt, 1 - 2 * (q.x * q.x + q.z * q.z));
+    }
   }
   assert.ok(tilt > 0.99, `le kart se couche contre le trottoir (up.y ${tilt.toFixed(2)})`);
   assert.ok(car.speed * 3.6 > 130, `le kart n'avance plus : ${(car.speed * 3.6).toFixed(0)} km/h`);

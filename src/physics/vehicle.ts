@@ -1142,8 +1142,12 @@ export class Vehicle {
     let sink = 0;
     let contactPoint: Vec3 | null = null;
     let contactNormal: Vec3 | null = null;
-    for (const sx of [-floor.halfX, floor.halfX]) {
-      for (const sz of [floor.zMin, floor.zMax]) {
+    // Neuf points, pas quatre : une arête étroite (une soudure de dalle, un
+    // joint de dilatation, une bosse de 30 cm) passait entre les coins et le
+    // plancher la traversait de 31 mm sans que la garde compte une touche.
+    const midZ = (floor.zMin + floor.zMax) / 2;
+    for (const sx of [-floor.halfX, 0, floor.halfX]) {
+      for (const sz of [floor.zMin, midZ, floor.zMax]) {
         const point = add(pos, rotate(q, vec3(sx, floor.y, sz)));
         const arm = sub(point, pos);
         const pointVel = add(linear, cross(angular, arm));
