@@ -435,3 +435,128 @@ export function contactHubs(parts: WheelPart[], body: Box3Data): WheelPick[] | n
     }))
     .sort((a, b) => a.corner - b.corner);
 }
+
+/** Une pose de roues écrite à la main, en unités du modèle. */
+export interface WheelPose {
+  x: number;
+  z: number;
+  radius: number;
+  halfWidth?: number;
+}
+
+/** Ce que `wheelLayout` a besoin de lire dans la fiche physique. */
+export interface LayoutSpec {
+  bodyHalf: { z: number };
+  rideHeight: number;
+  mass: number;
+  springK: number;
+  wheelRadius: number;
+  track: number;
+  wheelbase: number;
+}
+
+export interface WheelLayout {
+  /** Facteur modèle → mètres, appliqué à la géométrie de la carrosserie. */
+  scale: number;
+  /** Moyeux en repère voiture, en mètres (x, y, z). */
+  hubs: [number, number, number][];
+  /** Rayon du pneu dessiné, en mètres. */
+  radius: number;
+  /** Rayon du cylindre qui découpe les roues du modèle. */
+  carveRadius: number;
+  /** Largeur du pneu procédural, en mètres. */
+  width: number;
+  /** Demi-largeur du cylindre de découpe, en mètres. */
+  carveHalf: number;
+  /** Translation de la carrosserie pour poser ses roues sur les moyeux. */
+  offset: [number, number, number];
+}
+
+/**
+ * Où poser les roues d'un modèle, et comment y amener la carrosserie.
+ *
+ * Trois sources, par ordre de confiance : la pose écrite à la main, la mesure
+ * sur le modèle, puis la fiche. Une pose explicite **remplace** la mesure — sur
+ * le kart, la mesure par le sol gonfle le rayon (18,9 au lieu de 13,9) parce
+ * que la carrosserie passe au-dessus des pneus ; le découpage prenait alors des
+ * bouts de pare-chocs pour des roues, qui tournaient avec la jante.
+ *
+ * La fonction est pure : ni Three ni GLB, et donc testable hors navigateur.
+ */
+export function wheelLayout(input: {
+  spec: LayoutSpec;
+  body: Box3Data;
+  /** Abscisse du milieu des essieux mesurés, si la détection en a trouvé une. */
+  axleZ: number | null;
+  picks: WheelPick[] | null;
+  pose: WheelPose[] | null;
+}): WheelLayout {
+  const { spec, body } = input;
+  const size = [0, 1, 2].map((axis) => body.max[axis] - body.min[axis]);
+  const centre = [0, 1, 2].map((axis) => (body.min[axis] + body.max[axis]) / 2);
+  const length = Math.max(size[2], size[0] * 0.9, 1e-4);
+  const scale = (spec.bodyHalf.z * 2) / length;
+  const restLength = spec.rideHeight + (spec.mass * 9.81) / (4 * spec.springK);
+  const hubY = 0.12 - restLength;
+  const radius = spec.wheelRadius;
+
+  const measured = input.picks && input.picks.length === 4 ? input.picks : null;
+  const pose = input.pose && input.pose.length === 4 ? input.pose : null;
+  const axle = pose ? (pose[0].z + pose[2].z) / 2 : (input.axleZ ?? centre[2]);
+
+  // L'ordre est celui de la physique : FL, FR, RL, RR.
+  const hubs: [number, number, number][] = pose
+    ? pose.map((wheel) => [(wheel.x - centre[0]) * scale, hubY, (wheel.z - axle) * scale])
+    : measured
+      ? measured.map((pick) => [
+          (pick.hub[0] - centre[0]) * scale,
+          hubY,
+          (pick.hub[2] - axle) * scale,
+        ])
+      : [
+          [-spec.track / 2, hubY, -spec.wheelbase / 2],
+          [spec.track / 2, hubY, -spec.wheelbase / 2],
+          [-spec.track / 2, hubY, spec.wheelbase / 2],
+          [spec.track / 2, hubY, spec.wheelbase / 2],
+        ];
+
+  const carveRadius = pose
+    ? pose[0].radius * scale
+    : measured
+      ? measured[0].radius * scale
+      : radius;
+  // La demi-largeur suit la roue mesurée quand elle existe : sans elle, le
+  // cylindre de découpe tolérait ±0,168 m autour du moyeu, soit le double de la
+  // demi-largeur réelle d'une roue de kart (0,084 m), et rabotait les flancs de
+  // caisse autour d'elle.
+  const halfWidth = pose
+    ? Math.abs(pose[0].halfWidth ?? pose[0].radius) * scale
+    : Math.max(0.08, radius * 0.275);
+  const width = halfWidth * 2;
+  // Sans pose, on garde la tolérance large d'avant (0,168 m) : mieux vaut
+  // raboter un peu de caisse que laisser une roue figée dans la carrosserie.
+  const carveHalf = pose ? halfWidth * 1.15 : Math.max(0.16, radius * 0.55) * 1.05;
+
+  // Le centre de roue du modèle tombe exactement sur le moyeu physique, donc le
+  // bas du pneu dessiné sur le bas du pneu procédural (et sur le sol).
+  const scaledMinY = body.min[1] * scale;
+  const modelHubY = pose
+    ? (body.min[1] + pose[0].radius) * scale
+    : measured
+      ? measured[0].hub[1] * scale
+      : null;
+
+  return {
+    scale,
+    hubs,
+    radius,
+    carveRadius,
+    width,
+    carveHalf,
+    offset: [
+      -centre[0] * scale,
+      modelHubY === null ? hubY - radius + 0.03 - scaledMinY : hubY - modelHubY,
+      -axle * scale,
+    ],
+  };
+}

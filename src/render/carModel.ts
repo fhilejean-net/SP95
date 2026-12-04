@@ -9,9 +9,11 @@ import {
   clusterWheels,
   contactHubs,
   pickWheels,
+  wheelLayout,
   type Box3Data,
   type WheelCandidate,
   type WheelPick,
+  type WheelPose,
 } from './wheels.ts';
 
 /**
@@ -392,82 +394,24 @@ function buildFallbackCar(
   /** Moyeux mesurés sur le modèle (kart) : positions, rayon et voie réels. */
   picks: WheelPick[] | null = null,
   /** Pose explicite des roues (kart), prioritaire sur la mesure. */
-  wheelPose: { x: number; z: number; radius: number; halfWidth?: number }[] | null = null,
+  wheelPose: WheelPose[] | null = null,
 ): CarVisual {
-  const size = body.getSize(new THREE.Vector3());
-  const centre = body.getCenter(new THREE.Vector3());
-  const length = Math.max(size.z, size.x * 0.9, 1e-4);
-  const scale = (spec.bodyHalf.z * 2) / length;
-  const restLength = spec.rideHeight + (spec.mass * 9.81) / (4 * spec.springK);
-  const hubY = 0.12 - restLength;
-  const radius = spec.wheelRadius;
-  const halfTrack = spec.track / 2;
-  const halfBase = spec.wheelbase / 2;
-
-  // La pose explicite passe avant la mesure. Ensuite, une mesure vaut mieux
-  // que la fiche : sur le kart, le repli posait ses roues aux cotes de la
-  // fiche pendant que celles du GLB restaient dans la carrosserie, et l'on
-  // voyait huit roues, dont deux paires empilées. Quand la détection échoue
-  // vraiment, on monte et on découpe donc sur les moyeux mesurés du modèle.
-  const measured = picks && picks.length === 4 ? picks : null;
-  const pose = wheelPose && wheelPose.length === 4 ? wheelPose : null;
-  const axle = pose ? (pose[0].z + pose[2].z) / 2 : axleZ ?? centre.z;
-  const hubRadius = pose
-    ? pose[0].radius * scale
-    : measured
-      ? measured[0].radius * scale
-      : radius;
-  const hubs = pose
-    ? pose.map(
-        (wheel) =>
-          new THREE.Vector3(
-            (wheel.x - centre.x) * scale,
-            hubY,
-            (wheel.z - axle) * scale,
-          ),
-      )
-    : measured
-      ? measured.map(
-          (pick) =>
-            new THREE.Vector3(
-              (pick.hub[0] - centre.x) * scale,
-              hubY,
-              (pick.hub[2] - axle) * scale,
-            ),
-        )
-      : [
-          new THREE.Vector3(-halfTrack, hubY, -halfBase),
-          new THREE.Vector3(halfTrack, hubY, -halfBase),
-          new THREE.Vector3(-halfTrack, hubY, halfBase),
-          new THREE.Vector3(halfTrack, hubY, halfBase),
-        ];
-  // La demi-largeur suit la roue mesurée quand elle existe. Sans elle, le
-  // cylindre de découpe tolérait ±0,168 m autour du moyeu, soit le double de
-  // la demi-largeur réelle d'une roue de kart (0,084 m) : il rabotait les
-  // flancs de caisse autour d'elle.
-  const halfWidth = pose
-    ? Math.abs(pose[0].halfWidth ?? pose[0].radius) * scale
-    : Math.max(0.08, radius * 0.275);
-  const width = halfWidth * 2;
-  // Sans pose mesurée, on garde la largeur généreuse d'avant (0,16 m de
-  // demi-largeur) : elle sert à enlever les roues dessinées d'un modèle dont on
-  // ne connaît pas les essieux, mieux vaut raboter un peu de caisse que laisser
-  // une roue figée dans la carrosserie.
-  const carveHalf = pose ? halfWidth * 1.15 : Math.max(0.16, radius * 0.55) * 1.05;
-
-  // Le centre de roue du modèle tombe exactement sur le moyeu physique, donc le
-  // bas du pneu dessiné sur le bas du pneu procédural (et sur le sol).
-  const scaledMinY = body.min.y * scale;
-  const modelHubY = pose
-    ? (body.min.y + pose[0].radius) * scale
-    : measured
-      ? measured[0].hub[1] * scale
-      : null;
-  const offset = new THREE.Vector3(
-    -centre.x * scale,
-    modelHubY === null ? hubY - radius + 0.03 - scaledMinY : hubY - modelHubY,
-    -axle * scale,
-  );
+  // Où poser les roues (pose explicite, mesure, puis fiche) et de combien
+  // translater la carrosserie pour que ses passages tombent sur les moyeux.
+  const layout = wheelLayout({
+    spec,
+    body: {
+      min: [body.min.x, body.min.y, body.min.z],
+      max: [body.max.x, body.max.y, body.max.z],
+    },
+    axleZ,
+    picks,
+    pose: wheelPose,
+  });
+  const { scale, width, carveHalf, radius } = layout;
+  const hubRadius = layout.carveRadius;
+  const hubs = layout.hubs.map(([x, y, z]) => new THREE.Vector3(x, y, z));
+  const offset = new THREE.Vector3(layout.offset[0], layout.offset[1], layout.offset[2]);
 
   const group = new THREE.Group();
   group.name = 'car';
