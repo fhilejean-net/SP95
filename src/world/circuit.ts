@@ -499,13 +499,14 @@ export async function buildCircuit(
   // roue lit maintenant les triangles de l'asphalte, soudés et redressés :
   // exactement la surface que le joueur voit, sans trou ni bosse ajoutée.
   //
-  // **Tout** l'asphalte roulable, vibreurs compris (`grdr`) : les exclure
-  // laissait leurs 3 400 m² sans collision à leur propre cote. La roue y lisait
-  // la trame d'herbe, 2 cm sous l'asphalte et bien plus sous un vibreur relevé :
-  // la voiture s'enfonçait dans le vibreur puis remontait dessus d'un coup. Ce
-  // sont des surfaces de piste, pas du décor — seules les bandes de gomme et les
-  // graviers restent dehors.
-  const road = buildRoadMesh(asphaltMeshes);
+  // Seuls les neuf maillages de chaussée, malgré `ASPHALT_IMAGES` qui accepte
+  // aussi `grdr`. Mesuré sur le GLB : `grdr` fait 30 175 m² dont 26 734 de
+  // faces **verticales**, et ses faces horizontales sont à +1,15 m au-dessus de
+  // la piste (de -5,9 à +8,5 m) ; 11 m² à peine la recouvrent. C'est une
+  // structure — barrière, poutre, tribune — et l'ajouter à la trame roulable
+  // faisait d'elle la cote de référence de `phantomQuery`, donc effaçait des
+  // triangles posés sur la piste.
+  const road = buildRoadMesh(asphaltMeshes.filter((mesh) => TRACK_IMAGES.test(nameOf(mesh))));
   // Plus de variante « sans enfoncement des quads de bord » : la surface brute
   // n'a pas de quads de bord. Elle sert de cote de référence pour la couronne
   // d'herbe et pour mesurer ce qui flotte au-dessus de la chaussée.
@@ -524,9 +525,8 @@ export async function buildCircuit(
   const apronQuery = createSurfaceQuery(roadApron);
   const roadQuery = createSurfaceQuery(road);
   console.log(
-    `Piste : ${road.triangles} triangles roulables (asphalte et vibreurs) sur ` +
-      `${road.decks} maillages, pente max ${road.maxGrade.toFixed(1)} %, ` +
-      `${road.dropped} faces non roulables écartées`,
+    `Piste : ${road.triangles} triangles d'asphalte sur ${road.decks} maillages, pente max ` +
+      `${road.maxGrade.toFixed(1)} %, ${road.dropped} faces non roulables écartées`,
   );
   if (hiddenPrimitives.length) {
     console.log(`Circuit : primitives sans texture retirées (${hiddenPrimitives.join(', ')})`);

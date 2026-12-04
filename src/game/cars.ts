@@ -17,14 +17,15 @@ export interface CarDef {
   /** One line of provenance, shown in the picker. */
   origin?: string;
   /**
-   * Moyeux des roues dans le repère du fichier, en unités du modèle.
+   * Moyeux des roues dans le repère du modèle **après** le `yaw` de la voiture,
+   * en unités du modèle — celui dans lequel `buildFallbackCar` pose les roues.
    *
    * Le kart livre ses roues dans des objets muets qui traversent toute la
    * voiture : ni les noms ni la mesure par contact ne retrouvent les quatre
    * coins de façon fiable. Sans cette pose, le repli montait des roues
    * procédurales aux cotes de la fiche (voie 1,06 m) pendant que les roues
    * dessinées du GLB (voie 0,858 m) restaient dans la carrosserie : huit roues
-   * visibles, dont deux paires empilées. Les valeurs viennent de
+   * visibles, dont deux paires empilées. Les essieux viennent de
    * `scripts/analyze-car.mjs` sur go_kart_opt.glb.
    */
   fallbackWheels?: { x: number; z: number; radius: number; halfWidth?: number }[];
@@ -662,22 +663,22 @@ export const CARS: CarDef[] = [
     model: 'models/vehicles/go_kart_opt.glb',
     // Le kart est authoré nez vers +Z : sur la vue de côté, le volant, le
     // siège et le numéro regardent +Z, et l'essieu large est derrière. Le jeu,
-    // lui, avance vers -Z — sans ce demi-tour, le kart roule en marche arrière
-    // et la caméra de poursuite voit son pare-chocs avant.
+    // lui, avance vers -Z — sans ce demi-tour, il roule en marche arrière et la
+    // caméra de poursuite voit son pare-chocs avant. `yaw` est cuit dans la
+    // géométrie avant `buildFallbackCar` : les cotes ci-dessous sont donc déjà
+    // dans le repère tourné.
     yaw: Math.PI,
-    // Cotes des quatre roues relevées sur le GLB (centimètres), repère du
-    // modèle : essieu avant à z = +42 (voie de 96 cm), essieu arrière à
-    // z = -60 (voie de 106 cm, la plus large, comme sur un vrai kart), pneus de
-    // 13,9 cm de rayon. La détection par k-moyennes s'était trompée de 18 cm en
-    // long et de 10 cm en large, d'où les roues procédurales posées entre les
-    // vraies ; le repli les pose ici et découpe les roues d'origine autour.
-    // Les cotes ci-dessous sont dans le repère **après** le demi-tour : avant
-    // z = +42 → -42, arrière z = -60 → +60, les x suivent le même demi-tour.
+    // Repli quand le découpage des roues échoue : essieux mesurés sur le GLB
+    // (avant à z = +42, arrière à z = -60 dans le repère du fichier) et voies de
+    // la fiche (0,96 m devant, 1,06 m derrière), pneus de 13,9 cm de rayon.
+    // Après le demi-tour, l'avant passe à z = -42 et l'arrière à z = +60.
+    // La détection par k-moyennes s'était trompée de 18 cm en long et de 10 cm
+    // en large ; elle passe avant ce repli quand elle réussit.
     fallbackWheels: [
-      { x: -53.0, z: -42.0, radius: 13.9, halfWidth: 8.4 },
-      { x: 53.0, z: -42.0, radius: 13.9, halfWidth: 8.4 },
-      { x: -48.0, z: 60.0, radius: 13.9, halfWidth: 8.4 },
-      { x: 48.0, z: 60.0, radius: 13.9, halfWidth: 8.4 },
+      { x: -48.0, z: -42.0, radius: 13.9, halfWidth: 8.4 },
+      { x: 48.0, z: -42.0, radius: 13.9, halfWidth: 8.4 },
+      { x: -53.0, z: 60.0, radius: 13.9, halfWidth: 8.4 },
+      { x: 53.0, z: 60.0, radius: 13.9, halfWidth: 8.4 },
     ],
     spec: {
       ...STOCK_SPEC,
