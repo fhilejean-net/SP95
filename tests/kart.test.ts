@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { Vehicle, type VehicleInput } from '../src/physics/vehicle.ts';
+import { GROUP_GROUND, Vehicle, type VehicleInput } from '../src/physics/vehicle.ts';
+import { add, rotate, vec3 } from '../src/physics/math.ts';
 import { CARS } from '../src/game/cars.ts';
 import { DEFAULT_SETUP, resolveSpec } from '../src/game/tuning.ts';
 
@@ -74,8 +75,14 @@ test('le kart passe un washboard de 3 cm sans labourer la route', async () => {
     }
   }
   const ground = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
+  // Le sol du jeu est dans GROUP_GROUND : la boîte de collision du châssis ne
+  // collisionne qu'avec les murs, ce sont les rayons de roue qui portent la
+  // voiture. Sans ce groupe, le cuboid du châssis repose sur la piste et les
+  // roues pendent — le test mesurerait une voiture posée sur sa boîte.
   world.createCollider(
-    RAPIER.ColliderDesc.trimesh(new Float32Array(verts), new Uint32Array(index)).setFriction(1),
+    RAPIER.ColliderDesc.trimesh(new Float32Array(verts), new Uint32Array(index))
+      .setFriction(1)
+      .setCollisionGroups((GROUP_GROUND << 16) | 0xffff),
     ground,
   );
 
@@ -98,4 +105,131 @@ test('le kart plafonne à la vitesse de pointe de sa boîte', async () => {
   assert.ok(top > 125, `le kart ne dépasse pas ${top.toFixed(0)} km/h`);
   assert.ok(top < 142, `le kart prend ${top.toFixed(0)} km/h, au-delà de sa boîte`);
   assert.ok(car.position.y > 0, 'le kart est passé sous la route');
+});
+
+
+/** Un sol en trimesh, avec une marche optionnelle de 5 cm à z = -300. */
+function stepWorld(step: boolean) {
+  const STEP_Z = -300;
+  const STEP_H = 0.05;
+  const verts: number[] = [];
+  const index: number[] = [];
+  const slab = (zFrom: number, zTo: number, y: number): void => {
+    const cols = 41;
+    const rows = Math.round(zFrom - zTo) + 1;
+    const base = verts.length / 3;
+    for (let i = 0; i < rows; i++) {
+      const z = zFrom - i;
+      for (let j = 0; j < cols; j++) verts.push(-20 + j, y, z);
+    }
+    for (let i = 0; i < rows - 1; i++) {
+      for (let j = 0; j < cols - 1; j++) {
+        const a = base + i * cols + j;
+        const b = a + 1;
+        const c = a + cols;
+        const d = c + 1;
+        index.push(a, c, b, b, c, d);
+      }
+    }
+  };
+  // Deux dalles jointives à l'arête : une grille unique relierait les deux
+  // cotes par une rampe d'un mètre, et le kart la monterait sans jamais
+  // toucher la marche qu'on veut lui faire avaler.
+  slab(80, step ? STEP_Z : -900, 0);
+  if (step) slab(STEP_Z, -900, STEP_H);
+  const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
+  world.timestep = TICK;
+  const ground = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
+  // Le sol du jeu est dans GROUP_GROUND : la boîte de collision du châssis ne
+  // collisionne qu'avec les murs, ce sont les rayons de roue qui portent la
+  // voiture. Sans ce groupe, le cuboid du châssis repose sur la piste et les
+  // roues pendent — le test mesurerait une voiture posée sur sa boîte.
+  world.createCollider(
+    RAPIER.ColliderDesc.trimesh(new Float32Array(verts), new Uint32Array(index))
+      .setFriction(1)
+      .setCollisionGroups((GROUP_GROUND << 16) | 0xffff),
+    ground,
+  );
+  const road = (z: number): number => (step && z <= STEP_Z ? STEP_H : 0);
+  return { world, road, STEP_Z, STEP_H };
+}
+
+/** Point le plus bas du plancher dessiné, et sa pénétration dans le sol. */
+function floorPenetration(car: Vehicle, road: (z: number) => number): number {
+  const floor = car.spec.bodyFloor;
+  assert.ok(floor, 'le kart doit déclarer le plancher de sa caisse');
+  const p = car.position;
+  const q = car.rotation;
+  let deepest = 0;
+  for (const sx of [-floor.halfX, floor.halfX]) {
+    for (const sz of [floor.zMin, floor.zMax]) {
+      const point = add(p, rotate(q, vec3(sx, floor.y, sz)));
+      deepest = Math.max(deepest, road(point.z) - point.y);
+    }
+  }
+  return deepest;
+}
+
+test('le plancher du kart ne traverse pas un vibreur de 5 cm à 135 km/h', async () => {
+  // Le vibreur est une marche de 5 cm en travers de la piste. La roue monte la
+  // marche, la suspension se comprime, mais la caisse est un solide rigide
+  // tenu par quatre rayons : son plancher n'a aucun contact avec le sol et
+  // passe donc sous la marche pendant que la suspension rattrape. On mesure le
+  // point le plus bas du plancher **dessiné** (spec.bodyFloor, relevé sur le
+  // maillage du kart) contre le dessus du vibreur, à chaque pas de calcul.
+  const { world, road, STEP_Z } = stepWorld(true);
+  const spec = kartSpec();
+  const car = new Vehicle(world, { x: 0, y: 0.6, z: 0, heading: 0 }, spec);
+  const input: VehicleInput = { throttle: 1, brake: 0, steer: 0, handbrake: false, riderLean: 0 };
+
+  let deepest = 0;
+  let speedAtKerb = 0;
+  for (let i = 0; i < Math.round(24 / TICK); i++) {
+    car.step(TICK, input, world);
+    world.step();
+    if (car.position.z < STEP_Z - 8) break;
+    deepest = Math.max(deepest, floorPenetration(car, road));
+    if (Math.abs(car.position.z - STEP_Z) < 2) speedAtKerb = Math.max(speedAtKerb, car.speed * 3.6);
+  }
+
+  assert.ok(
+    speedAtKerb > 125,
+    `le kart doit arriver au vibreur à sa vitesse de pointe, pas à ${speedAtKerb.toFixed(0)} km/h`,
+  );
+  assert.ok(
+    deepest <= 0.0005,
+    `le plancher passe ${(deepest * 1000).toFixed(0)} mm sous le vibreur à ${speedAtKerb.toFixed(0)} km/h`,
+  );
+});
+
+test('le plancher du kart ne passe pas sous la piste au freinage à 135 km/h', async () => {
+  // Le cas qui casse vraiment le plancher : à fond, le kart a 69 mm de garde
+  // au sol (le vibreur passe), mais au freinage la caisse pique du nez, la
+  // suspension avant se comprime et le plancher descendait 41 mm **sous**
+  // l'asphalte — sans qu'aucune roue ne quitte la route. Les roues sont des
+  // rayons ; rien ne porte la caisse.
+  const { world, road } = stepWorld(false);
+  const spec = kartSpec();
+  const car = new Vehicle(world, { x: 0, y: 0.6, z: 0, heading: 0 }, spec);
+  const full: VehicleInput = { throttle: 1, brake: 0, steer: 0, handbrake: false, riderLean: 0 };
+  const brake: VehicleInput = { throttle: 0, brake: 1, steer: 0, handbrake: false, riderLean: 0 };
+
+  for (let i = 0; i < Math.round(14 / TICK); i++) {
+    car.step(TICK, full, world);
+    world.step();
+  }
+  const entry = car.speed * 3.6;
+  let deepest = 0;
+  for (let i = 0; i < Math.round(4 / TICK); i++) {
+    car.step(TICK, brake, world);
+    world.step();
+    deepest = Math.max(deepest, floorPenetration(car, road));
+  }
+
+  assert.ok(entry > 130, `le kart freine depuis ${entry.toFixed(0)} km/h, pas 135`);
+  assert.ok(
+    deepest <= 0.0005,
+    `le plancher passe ${(deepest * 1000).toFixed(0)} mm sous la piste en freinant à ` +
+      `${entry.toFixed(0)} km/h`,
+  );
 });

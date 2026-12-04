@@ -3411,6 +3411,10 @@ async function boot() {
         visual: current?.visual ?? null,
       };
     },
+    /** Pas où le plancher de caisse a touché le sol (diagnostic). */
+    get floorStrikes() {
+      return 'floorStrikes' in vehicle ? vehicle.floorStrikes : 0;
+    },
     get wheels() {
       return vehicle.telemetryState.wheels.map((wheel) => ({
         name: wheel.name,

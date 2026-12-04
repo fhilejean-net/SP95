@@ -198,6 +198,18 @@ export interface VehicleSpec {
   track: number;
   /** Collider half extents: across, up, along. */
   bodyHalf: { x: number; y: number; z: number };
+  /**
+   * Plancher de la caisse **dessinée**, dans le repère du véhicule : cote du
+   * point le plus bas sous le centre de masse (négative) et empreinte en X/Z.
+   *
+   * Les roues sont des rayons : rien ne garantit que le plancher reste
+   * au-dessus de la route. Mesuré sur le kart, freiné à 135 km/h, il passait
+   * 41 mm sous le bitume. Déclaré, ce plan est tenu hors du sol à chaque pas
+   * (voir `guardBodyFloor`) : c'est la seule façon de promettre que la caisse
+   * ne traverse jamais un vibreur. Seules les voitures dont le plancher a été
+   * mesuré le déclarent ; sans lui, rien ne change.
+   */
+  bodyFloor?: { y: number; halfX: number; zMin: number; zMax: number };
   /** Share of the drive torque sent to the front axle, 0..1. */
   driveFront: number;
   /**
@@ -292,6 +304,19 @@ const MIN_LENGTH = 0.06;
  * de la portée mesurée, donc les contacts normaux ne bougent pas d'un poil.
  */
 const RAY_LIFT = 0.45;
+/**
+ * Sonde du plancher de caisse, en mètres au-dessus de lui. Le rayon part de là
+ * et descend : né **sous** la route, il ne verrait que le dessous du trimesh.
+ */
+const FLOOR_PROBE = 0.5;
+/** Peau gardée sous le plancher : le pas suivant ne doit pas repasser dessous. */
+const FLOOR_SKIN = 0.002;
+/**
+ * Pénétration maximale corrigée en un pas. Bien au-delà d'un vibreur (5 cm),
+ * et sous le seuil de dépannage (0,6 m) : au-delà, c'est la caisse qui est
+ * passée sous le décor et c'est `RESCUE_DEPTH` qui doit la reprendre.
+ */
+const FLOOR_MAX_SINK = 0.25;
 /** First-stage bump stop: firm, but it lets the body settle instead of jamming. */
 const BUMP_K = 90000;
 /** Second stage, only reached in a real impact. */
@@ -363,6 +388,13 @@ export class Vehicle {
    * distances de freinage. Comme l'antipatinage, il se coupe (`B`, pause).
    */
   absEnabled = true;
+
+  /**
+   * Nombre de pas où le plancher de caisse a dû être relevé du sol. Sur une
+   * piste saine il doit rester nul en conduite normale : c'est le compteur qui
+   * distingue un vibreur avalé d'une garde au sol mal réglée.
+   */
+  floorStrikes = 0;
 
   constructor(
     world: RAPIER.World,
@@ -1046,6 +1078,116 @@ export class Vehicle {
     if (rolled !== this.rolled) {
       this.rolled = rolled;
       this.collider.setCollisionGroups(rolled ? CHASSIS_ROLLED : CHASSIS_UPRIGHT);
+    }
+
+    // Dernier geste du pas : la caisse ne peut pas être sous le sol.
+    this.guardBodyFloor(world, dt);
+  }
+
+  /**
+   * Tient le plancher de la caisse hors du sol.
+   *
+   * Les roues sont des rayons : rien ne porte la caisse, et son plancher
+   * descend sous la piste dès que la suspension se comprime plus que sa garde
+   * au sol. Mesuré sur le kart : 69 mm de garde à 135 km/h à fond, mais 41 mm
+   * **sous** le bitume au freinage à la même vitesse, et rien ne l'arrête sous
+   * un vibreur de 5 cm pris dans ces conditions. Rapier ne peut pas le voir : le collider du
+   * châssis ne collisionne qu'avec les murs, sinon il laboure la piste à
+   * chaque raccord (voir CHASSIS_LIFT).
+   *
+   * On mesure donc le plan du plancher **dessiné** sous ses quatre coins, et on
+   * le repose sur le sol comme une vraie plaque : correction de position de la
+   * pénétration (plus la distance que le corps parcourrait dans le pas, pour
+   * qu'un atterrissage rapide ne traverse pas d'une image), puis vitesse
+   * normale du point annulée pour qu'il ne s'enfonce pas au pas suivant. La
+   * translation est rigide : les ressorts, eux, continuent de travailler, et
+   * c'est bien un vibreur qu'on avale, pas un mur.
+   */
+  private guardBodyFloor(world: RAPIER.World, dt: number): void {
+    const floor = this.spec.bodyFloor;
+    if (!floor) return;
+    let q = this.rotation;
+    let up = upOf(q);
+    // Sur le flanc ou le toit, c'est le collider qui porte (CHASSIS_ROLLED) :
+    // relever le plancher y ferait sauter la voiture debout.
+    if (up.y <= ROLLED_UP_DOT) return;
+    for (let pass = 0; pass < 2; pass++) {
+      const pos = this.position;
+      const v = this.body.linvel();
+      const w = this.body.angvel();
+      const linear = vec3(v.x, v.y, v.z);
+      const angular = vec3(w.x, w.y, w.z);
+      // Ce que le coin descend pendant le pas s'ajoute à sa pénétration : sans
+      // cette part, un plancher encore 2 mm au-dessus du sol le traversait de
+      // 4 mm dans le pas suivant (la caisse plonge à 0,4 m/s au début d'un
+      // freinage à 135 km/h), et la garde ne le rattrapait qu'après coup.
+      let deepest = 0;
+      let deepestInto = 0;
+      let deepestPoint: Vec3 | null = null;
+      let deepestNormal: Vec3 | null = null;
+      for (const sx of [-floor.halfX, floor.halfX]) {
+        for (const sz of [floor.zMin, floor.zMax]) {
+          const point = add(pos, rotate(q, vec3(sx, floor.y, sz)));
+          const origin = {
+            x: point.x + up.x * FLOOR_PROBE,
+            y: point.y + up.y * FLOOR_PROBE,
+            z: point.z + up.z * FLOOR_PROBE,
+          };
+          const hit = world.castRayAndGetNormal(
+            new RAPIER.Ray(origin, { x: -up.x, y: -up.y, z: -up.z }),
+            FLOOR_PROBE * 2,
+            true,
+            undefined,
+            undefined,
+            this.collider,
+            this.body,
+          );
+          // `toi` nul : l'origine du rayon est dans un solide (un muret, un
+          // décor), pas au-dessus d'un sol. Ce n'est pas un plancher qui
+          // touche, et le prendre pour tel ferait sauter la voiture d'un
+          // demi-mètre.
+          if (!hit || hit.timeOfImpact <= 0 || hit.normal.y < GROUND_NORMAL_MIN) continue;
+          // Direction unitaire : la portée est une distance, et la pénétration
+          // se lit directement en retirant la sonde. Elle est négative tant
+          // que le coin est au-dessus du sol.
+          const penetration = Math.min(FLOOR_PROBE - hit.timeOfImpact, FLOOR_MAX_SINK);
+          const normal = vec3(hit.normal.x, hit.normal.y, hit.normal.z);
+          const arm = sub(point, pos);
+          const into = dot(add(linear, cross(angular, arm)), normal);
+          const sink = penetration + Math.max(0, -into) * dt;
+          if (sink > deepest) {
+            deepest = sink;
+            deepestInto = into;
+            deepestPoint = point;
+            deepestNormal = normal;
+          }
+        }
+      }
+      if (deepest <= 0 || !deepestPoint || !deepestNormal) return;
+
+      const normal = deepestNormal;
+      const lift = deepest + FLOOR_SKIN;
+      this.body.setTranslation(
+        {
+          x: pos.x + normal.x * lift,
+          y: pos.y + normal.y * lift,
+          z: pos.z + normal.z * lift,
+        },
+        true,
+      );
+      if (deepestInto < 0) {
+        // Impulsion au point de contact : la caisse se redresse au lieu de
+        // s'écraser à plat, exactement comme une plaque qui touche un vibreur.
+        const j = -deepestInto * this.spec.mass;
+        this.body.applyImpulseAtPoint(
+          { x: normal.x * j, y: normal.y * j, z: normal.z * j },
+          deepestPoint,
+          true,
+        );
+      }
+      if (pass === 0) this.floorStrikes++;
+      q = this.rotation;
+      up = upOf(q);
     }
   }
 
