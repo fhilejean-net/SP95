@@ -702,8 +702,9 @@ export const CARS: CarDef[] = [
       dragArea: 0.95,
       // Un kart n'a pas d'aileron : 3,2 m² d'appui valaient 5,4 kN à 190 km/h,
       // deux fois et demie le poids, la suspension restait sur ses butées et le
-      // moindre raccord passait sous le plancher. Il en garde la moitié, assez
-      // pour plaquer le train arrière au départ, trop peu pour l'écraser.
+      // moindre raccord passait sous le plancher. Il en garde la moitié, soit
+      // 1,37 kN à 136 km/h : 1 cm de compression sur les 10 cm de course, assez
+      // pour plaquer le train arrière au départ sans toucher la butée.
       downforceArea: 1.6,
       muFront: 2.05,
       muRear: 2.1,

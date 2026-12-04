@@ -284,10 +284,12 @@ const SUSPENSION_DAMPING = 1.5;
 
 const MIN_LENGTH = 0.06;
 /**
- * Hauteur au-dessus du moyeu d'où part le rayon de roue. À vitesse de pointe, la
- * caisse descend de plus de `FIXED × v` par pas (0,4 m à 180 km/h) : un rayon né
- * sous la surface de la piste ne trouve plus rien et la roue se croit en l'air.
- * La marge est retirée de la portée mesurée, donc les contacts ne bougent pas.
+ * Hauteur au-dessus du moyeu d'où part le rayon de roue. Un rayon né **sous** la
+ * surface ne trouve plus rien : la roue se croit en l'air, la suspension se
+ * détend et la caisse s'enfonce au lieu d'être repoussée. C'est ce qui faisait
+ * traverser la piste à haute vitesse. 0,45 m couvrent un moyeu enterré de
+ * 45 cm, très au-delà de ce qu'un atterrissage produit ; la marge est retirée
+ * de la portée mesurée, donc les contacts normaux ne bougent pas d'un poil.
  */
 const RAY_LIFT = 0.45;
 /** First-stage bump stop: firm, but it lets the body settle instead of jamming. */

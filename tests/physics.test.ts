@@ -416,6 +416,43 @@ test('the rev limiter bounces instead of cutting torque to a crawl', () => {
   assert.ok(torqueSum > 0, 'no drive at all on the limiter');
 });
 
+test('a car already under the road finds the ground again', async () => {
+  // Le rayon de roue partait du moyeu : une fois le moyeu sous la surface, il
+  // regardait le vide, la suspension se détendait et la caisse s'enfonçait.
+  // C'est ce qui faisait traverser la piste à vitesse. Le rayon part maintenant
+  // au-dessus du moyeu et doit retrouver l'appui depuis 8 cm sous l'asphalte.
+  // Le sol est un trimesh, comme la piste : un cuboid est plein, et un rayon né
+  // dedans y trouverait une face même sans la marge — il ne prouverait rien.
+  await RAPIER.init();
+  const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
+  world.timestep = TICK;
+  const floor = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
+  world.createCollider(
+    RAPIER.ColliderDesc.trimesh(
+      new Float32Array([-500, 0, -500, 500, 0, -500, 500, 0, 500, -500, 0, 500]),
+      // Sens horaire vu du ciel : la normale doit pointer vers le haut, sinon
+      // le filtre de normale rejette l'appui.
+      new Uint32Array([0, 2, 1, 0, 3, 2]),
+    )
+      .setFriction(1)
+      // Groupe du sol : le châssis ne collisionne pas avec lui, seul le rayon de
+      // roue le lit. Sans ça, la boîte enterrée était poussée vers le bas par le
+      // solveur et le test mesurait le châssis, pas la suspension.
+      .setCollisionGroups((GROUP_GROUND << 16) | GROUP_GROUND),
+    floor,
+  );
+  const car = new Vehicle(world, { x: 0, y: -0.2, z: 0, heading: 0 }, STOCK_SPEC);
+  const input: VehicleInput = { throttle: 0, brake: 0, steer: 0, handbrake: false, riderLean: 0 };
+  let found = false;
+  for (let i = 0; i < 60; i++) {
+    car.step(TICK, input, world);
+    world.step();
+    if (car.telemetryState.wheels.some((wheel) => wheel.contact)) found = true;
+  }
+  assert.ok(found, 'aucune roue n’a retrouvé le sol');
+  assert.ok(car.position.y > 0.1, `la caisse reste à ${car.position.y.toFixed(2)} m`);
+});
+
 test('the top gear cannot push past the redline', () => {
   // Le régime était écrêté à la zone rouge, mais le couple continuait : en
   // dernier rapport le kart dépassait de 70 km/h la vitesse de pointe de sa
