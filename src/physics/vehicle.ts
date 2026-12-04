@@ -708,11 +708,8 @@ export class Vehicle {
     for (let i = 0; i < this.wheels.length; i++) {
       const wheel = this.wheels[i];
       const mountWorld = add(pos, rotate(q, wheel.mount));
-      // Le rayon part au-dessus du moyeu. À 200 km/h la caisse descend de plus
-      // d'un demi-mètre par pas de calcul sur une bosse : un rayon né sous la
-      // surface ne trouve plus rien, la roue se croit en l'air et la voiture
-      // traverse la piste. La marge couvre la descente d'un pas et le rayon
-      // garde exactement la même portée utile.
+      // Le rayon part au-dessus du moyeu (voir RAY_LIFT) : né sous la surface,
+      // il ne trouverait plus rien et la caisse s'enfoncerait.
       const rayOrigin = {
         x: mountWorld.x + up.x * RAY_LIFT,
         y: mountWorld.y + up.y * RAY_LIFT,

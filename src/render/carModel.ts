@@ -395,6 +395,8 @@ function buildFallbackCar(
   picks: WheelPick[] | null = null,
   /** Pose explicite des roues (kart), prioritaire sur la mesure. */
   wheelPose: WheelPose[] | null = null,
+  /** Décalage vertical de la caisse seule, en mètres (voir CarDef.bodyLift). */
+  bodyLift = 0,
 ): CarVisual {
   // Où poser les roues (pose explicite, mesure, puis fiche) et de combien
   // translater la carrosserie pour que ses passages tombent sur les moyeux.
@@ -449,7 +451,9 @@ function buildFallbackCar(
     const uvs = uv ? new Float32Array(kept.length * 2) : null;
     kept.forEach((vertex, k) => {
       positions[k * 3] = position.getX(vertex) * scale + offset.x;
-      positions[k * 3 + 1] = position.getY(vertex) * scale + offset.y;
+      // La caisse seule peut être relevée : la découpe des passages de roue,
+      // elle, reste faite sur la cote d'origine, donc les roues ne changent pas.
+      positions[k * 3 + 1] = position.getY(vertex) * scale + offset.y + bodyLift;
       positions[k * 3 + 2] = position.getZ(vertex) * scale + offset.z;
       if (normal && normals) {
         normals[k * 3] = normal.getX(vertex);
@@ -651,7 +655,7 @@ export async function loadCarVisual(def: CarDef, spec: VehicleSpec): Promise<Car
   // appel qui lit `def.wheelPose` : la détection ne le voit jamais.
   if (def.wheelPose) {
     console.log(`${def.id}: pose de roues explicite — ${def.wheelPose.length} essieux du modèle`);
-    return buildFallbackCar(spec, meshes, geometries, body, null, null, def.wheelPose);
+    return buildFallbackCar(spec, meshes, geometries, body, null, null, def.wheelPose, def.bodyLift ?? 0);
   }
 
   // Le volant, la roue de secours et les roues des portières vivent dans la

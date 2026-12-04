@@ -30,6 +30,14 @@ export interface CarDef {
    * fiche.
    */
   wheelPose?: { x: number; z: number; radius: number; halfWidth?: number }[];
+  /**
+   * Décalage vertical du **rendu** de la caisse, en mètres, sans toucher à la
+   * physique. Un kart frôle la route : sur un raccord de 5 cm avalé à
+   * 135 km/h, le plancher passait 3,4 cm sous la marche pendant 80 ms. Relever
+   * la caisse de 2,5 cm ramène ce passage à quelques millimètres sans monter le
+   * centre de masse (une caisse haute fait basculer un kart de 1,01 m de voie).
+   */
+  bodyLift?: number;
   spec: VehicleSpec;
 }
 
@@ -179,7 +187,7 @@ export const CARS: CarDef[] = [
       ...STOCK_SPEC,
       name: 'Ford GT',
       mass: 1585,
-      peakTorque: 900,
+      peakTorque: 680,
       peakTorqueRpm: 4500,
       redlineRpm: 6500,
       upshiftRpm: 6100,
@@ -681,13 +689,15 @@ export const CARS: CarDef[] = [
       { x: -53.0, z: 60.0, radius: 13.9, halfWidth: 8.4 },
       { x: 53.0, z: 60.0, radius: 13.9, halfWidth: 8.4 },
     ],
+    bodyLift: 0.025,
     spec: {
       ...STOCK_SPEC,
       name: 'Piss Missile',
       // Le troll du paddock, mais conduisible : moins lourd qu'une moto et un
       // couple de gros cube. Ce qui le rendait incontrôlable n'était pas le
-      // couple mais 1,15 rad de braquage, 2,15 d'adhérence et 3,2 m² d'appui
-      // qui l'écrasaient sur la piste : il garde son moteur, pas ses défauts.
+      // couple mais 1,15 rad de braquage, 3,2 m² d'appui qui l'écrasaient sur
+      // la piste et une boîte dont il sortait de 70 km/h : il garde son moteur,
+      // pas ses défauts.
       mass: 220,
       peakTorque: 900,
       peakTorqueRpm: 8000,
