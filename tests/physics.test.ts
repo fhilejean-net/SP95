@@ -416,6 +416,25 @@ test('the rev limiter bounces instead of cutting torque to a crawl', () => {
   assert.ok(torqueSum > 0, 'no drive at all on the limiter');
 });
 
+test('the top gear cannot push past the redline', () => {
+  // Le régime était écrêté à la zone rouge, mais le couple continuait : en
+  // dernier rapport le kart dépassait de 70 km/h la vitesse de pointe de sa
+  // boîte et l'appui le plaquait au sol. Au-delà de la zone rouge le moteur ne
+  // peut plus entraîner les roues, donc plus de couple.
+  const box = new Drivetrain();
+  box.gear = box.config.ratios.length;
+  const topRatio = box.config.ratios[box.config.ratios.length - 1];
+  const top =
+    ((box.config.redlineRpm / 60) * 2 * Math.PI) / (topRatio * box.config.finalDrive);
+  let push = 0;
+  for (let i = 0; i < 120; i++) {
+    const out = box.update(TICK, top * 1.1, 1, 0, top * 1.1 * box.config.wheelRadius);
+    if (out.axleTorque > 0) push += out.axleTorque;
+  }
+  assert.equal(box.gear, box.config.ratios.length);
+  assert.equal(push, 0, `the engine still pushed ${push.toFixed(0)} Nm over the redline`);
+});
+
 test('loose ground really is slower and slipperier than asphalt', async () => {
   // One world each: two cars spawned on the same spot push each other, which
   // measures the collision solver rather than the surface.

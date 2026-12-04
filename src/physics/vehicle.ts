@@ -283,6 +283,13 @@ const RESCUE_DEPTH = 0.6;
 const SUSPENSION_DAMPING = 1.5;
 
 const MIN_LENGTH = 0.06;
+/**
+ * Hauteur au-dessus du moyeu d'où part le rayon de roue. À vitesse de pointe, la
+ * caisse descend de plus de `FIXED × v` par pas (0,4 m à 180 km/h) : un rayon né
+ * sous la surface de la piste ne trouve plus rien et la roue se croit en l'air.
+ * La marge est retirée de la portée mesurée, donc les contacts ne bougent pas.
+ */
+const RAY_LIFT = 0.45;
 /** First-stage bump stop: firm, but it lets the body settle instead of jamming. */
 const BUMP_K = 90000;
 /** Second stage, only reached in a real impact. */
@@ -699,11 +706,21 @@ export class Vehicle {
     for (let i = 0; i < this.wheels.length; i++) {
       const wheel = this.wheels[i];
       const mountWorld = add(pos, rotate(q, wheel.mount));
-      const ray = new RAPIER.Ray(mountWorld, { x: -up.x, y: -up.y, z: -up.z });
+      // Le rayon part au-dessus du moyeu. À 200 km/h la caisse descend de plus
+      // d'un demi-mètre par pas de calcul sur une bosse : un rayon né sous la
+      // surface ne trouve plus rien, la roue se croit en l'air et la voiture
+      // traverse la piste. La marge couvre la descente d'un pas et le rayon
+      // garde exactement la même portée utile.
+      const rayOrigin = {
+        x: mountWorld.x + up.x * RAY_LIFT,
+        y: mountWorld.y + up.y * RAY_LIFT,
+        z: mountWorld.z + up.z * RAY_LIFT,
+      };
+      const ray = new RAPIER.Ray(rayOrigin, { x: -up.x, y: -up.y, z: -up.z });
       const maxRay = this.maxLength + wheel.radius;
       const hit = world.castRayAndGetNormal(
         ray,
-        maxRay,
+        maxRay + RAY_LIFT,
         true,
         undefined,
         undefined,
@@ -716,7 +733,13 @@ export class Vehicle {
       // Ce que le rayon a trouvé, ou ce que la cote analytique du sol promet.
       // Un rayon qui accroche une face de mur (normale couchée) ne dit rien de
       // la hauteur du sol : le prendre pour un appui faisait sauter la caisse.
-      let reach = hit && hit.normal.y >= GROUND_NORMAL_MIN ? hit.timeOfImpact : -1;
+      // `reach` se mesure depuis le moyeu, pas depuis l'origine du rayon :
+      // une surface plus haute que le moyeu donne 0 (roue enterrée), jamais une
+      // portée négative qui ferait croire à un appui derrière la roue.
+      let reach =
+        hit && hit.normal.y >= GROUND_NORMAL_MIN
+          ? Math.max(0, hit.timeOfImpact - RAY_LIFT)
+          : -1;
       let contactNormal = hit ? vec3(hit.normal.x, hit.normal.y, hit.normal.z) : null;
       // Une voiture sur le toit ne doit pas s'appuyer sur ses roues : sans cette
       // garde, le filet analytique renvoyait un contact et la caisse rebondissait
@@ -760,10 +783,11 @@ export class Vehicle {
       }
 
       wheel.contact = true;
+      // Point d'appui sous le moyeu, commun au rayon et au filet analytique.
       const contactPoint = {
-        x: ray.origin.x + ray.dir.x * reach,
-        y: ray.origin.y + ray.dir.y * reach,
-        z: ray.origin.z + ray.dir.z * reach,
+        x: mountWorld.x - up.x * reach,
+        y: mountWorld.y - up.y * reach,
+        z: mountWorld.z - up.z * reach,
       };
       const normal = contactNormal;
       wheel.contactPoint = contactPoint;

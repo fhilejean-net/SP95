@@ -86,11 +86,16 @@ test('le kart passe un washboard de 3 cm sans labourer la route', async () => {
   assert.ok(car.position.y > 0, 'le kart est passé sous la route');
 });
 
-test('le kart reste sous les 200 km/h annoncés', async () => {
+test('le kart plafonne à la vitesse de pointe de sa boîte', async () => {
+  // 13 500 tr/min en sixième (0,84) avec 6,2 de couple final et une roue de
+  // 0,139 m : 136 km/h. Le limiteur écrêtait le régime sans couper le couple en
+  // dernier rapport, et le kart montait à 190 km/h — deux fois sa boîte, avec
+  // l'appui qui écrasait la caisse sur la piste.
   const world = await makeWorld();
   const car = new Vehicle(world, { x: 0, y: 1.2, z: 0, heading: 0 }, kartSpec());
   drive(world, car, 0.5);
-  const top = drive(world, car, 12);
-  assert.ok(top > 150, `le kart ne dépasse pas ${top.toFixed(0)} km/h`);
-  assert.ok(top < 205, `le kart prend ${top.toFixed(0)} km/h, au-dessus de sa fiche`);
+  const top = drive(world, car, 16);
+  assert.ok(top > 125, `le kart ne dépasse pas ${top.toFixed(0)} km/h`);
+  assert.ok(top < 142, `le kart prend ${top.toFixed(0)} km/h, au-delà de sa boîte`);
+  assert.ok(car.position.y > 0, 'le kart est passé sous la route');
 });

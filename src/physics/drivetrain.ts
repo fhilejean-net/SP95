@@ -156,6 +156,13 @@ export class Drivetrain {
     const gearRatio = this.ratio;
     const wheelRpm = (Math.abs(rearOmega) * 60) / (2 * Math.PI);
     const gearedRpm = wheelRpm * Math.abs(gearRatio) * cfg.finalDrive;
+    // Ce que le moteur tourne à la vitesse *de la caisse* dans le rapport
+    // engagé, roues dentées ou pas. Le régime plafonné ci-dessous ne dit rien
+    // de la vitesse réelle : c'est cette valeur qui décide si le moteur est
+    // encore capable de pousser.
+    const roadRpm =
+      (groundSpeed * 60 * Math.abs(gearRatio) * cfg.finalDrive) /
+      (2 * Math.PI * cfg.wheelRadius);
     let rpm = gearedRpm;
 
     // Slipping clutch: from a standstill the driver keeps the engine near its
@@ -182,9 +189,6 @@ export class Drivetrain {
       // the driven-wheel rpm let a spinning rear tyre -- a launch, a burnout, a
       // drift -- tell the box the car was doing double its real speed, so it
       // climbed to fourth mid-slide and dropped the engine out of its torque.
-      const roadRpm =
-        (groundSpeed * 60 * Math.abs(gearRatio) * cfg.finalDrive) /
-        (2 * Math.PI * cfg.wheelRadius);
       if (rolling && roadRpm > cfg.upshiftRpm && this.gear < cfg.ratios.length) {
         this.gear += 1;
         this.shiftTimer = 0.16;
@@ -202,6 +206,14 @@ export class Drivetrain {
 
     const effectiveThrottle = this.gear === -1 ? brake : throttle;
     const shifting = this.shiftTimer > 0;
+    // En dernier rapport, il n'y a plus de vitesse à passer : au-delà de la
+    // zone rouge le moteur ne peut plus entraîner les roues, et l'embrayage
+    // n'a rien à transmettre. Sans cette coupure, le régime était simplement
+    // écrêté et le moteur continuait de pousser : le kart dépassait de 70 km/h
+    // la vitesse de pointe de sa boîte. Dans les rapports inférieurs, c'est le
+    // passage de vitesse qui règle le régime ; couper là punirait un pneu qui
+    // patine, dont la roue tourne plus vite que la caisse.
+    const overTopGear = this.gear > 0 && this.gear >= cfg.ratios.length && roadRpm > cfg.redlineRpm - 40;
     // The limiter bounces: fuel is cut for ~40% of a 140 ms cycle, so the car
     // still pulls instead of sitting on a flat 15% torque cut forever.
     const overRev = rpm >= cfg.redlineRpm - 40;
@@ -212,7 +224,7 @@ export class Drivetrain {
     // Reverse is for manoeuvring: past a walking-pace-plus crawl the drive is
     // cut, otherwise the car reverses at motorway speed.
     const reverseCut = this.gear === -1 && speedMs < -7.5;
-    const engineTorque = shifting || effectiveThrottle <= 0.01 || reverseCut
+    const engineTorque = shifting || effectiveThrottle <= 0.01 || reverseCut || overTopGear
       ? 0
       : torqueAtRpm(rpm, cfg) * effectiveThrottle * limiter;
 
@@ -220,7 +232,7 @@ export class Drivetrain {
     // direction of travel and the gear, not the gear alone (which would drive
     // the car backwards in reverse).
     const engineBrake =
-      effectiveThrottle <= 0.02 && Math.abs(speedMs) > 1
+      overTopGear || (effectiveThrottle <= 0.02 && Math.abs(speedMs) > 1)
         ? 14 * Math.sign(speedMs * gearRatio)
         : 0;
 

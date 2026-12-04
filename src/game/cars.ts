@@ -179,7 +179,7 @@ export const CARS: CarDef[] = [
       ...STOCK_SPEC,
       name: 'Ford GT',
       mass: 1585,
-      peakTorque: 680,
+      peakTorque: 900,
       peakTorqueRpm: 4500,
       redlineRpm: 6500,
       upshiftRpm: 6100,
@@ -684,33 +684,45 @@ export const CARS: CarDef[] = [
     spec: {
       ...STOCK_SPEC,
       name: 'Piss Missile',
-      // Le troll assumé : moins lourd qu'une moto, un couple de supercar et
-      // des pneus de kart collés au sol. C'est fait pour aller trop vite et
-      // tourner sans ralentir.
+      // Le troll du paddock, mais conduisible : moins lourd qu'une moto et un
+      // couple de gros cube. Ce qui le rendait incontrôlable n'était pas le
+      // couple mais 1,15 rad de braquage, 2,15 d'adhérence et 3,2 m² d'appui
+      // qui l'écrasaient sur la piste : il garde son moteur, pas ses défauts.
       mass: 220,
       peakTorque: 900,
       peakTorqueRpm: 8000,
       redlineRpm: 13500,
       upshiftRpm: 12800,
-      // Boîte très courte : le kart arrache, mais reste sous les 200 km/h.
-      finalDrive: 7.2,
+      // Démultiplication de pointe : 13 500 tr/min en sixième, roue de 13,9 cm,
+      // soit 136 km/h. À 7,2 le rapport tirait 117 km/h, mais le limiteur ne
+      // coupait pas en dernier : le kart montait à 190 km/h, deux fois sa
+      // vitesse de pointe, et l'appui aérodynamique écrasait la caisse sur la
+      // piste. La boîte est maintenant la vraie limite.
+      finalDrive: 6.2,
       dragArea: 0.95,
-      downforceArea: 3.2,
-      muFront: 2.1,
-      muRear: 2.15,
+      // Un kart n'a pas d'aileron : 3,2 m² d'appui valaient 5,4 kN à 190 km/h,
+      // deux fois et demie le poids, la suspension restait sur ses butées et le
+      // moindre raccord passait sous le plancher. Il en garde la moitié, assez
+      // pour plaquer le train arrière au départ, trop peu pour l'écraser.
+      downforceArea: 1.6,
+      muFront: 2.05,
+      muRear: 2.1,
       peakSlipAngle: 0.17,
       // Le kart sautait sur chaque aspérité avec 62 kN/m et 6 cm de course :
       // assez raide pour que la moindre bosse le décolle, et assez court pour
-      // qu'il retombe en butée. Plus souple, il absorbe la route au lieu de la
-      // prendre dans les roues.
-      springK: 46000,
-      springC: 4700,
-      arbFront: 30000,
-      arbRear: 22000,
+      // qu'il retombe en butée. Plus souple et plus amorti, il absorbe la route
+      // au lieu de la prendre dans les roues ; les barres anti-roulis de 30 et
+      // 22 kNm/rad verrouillaient la caisse sur un essieu à 1 m de voie.
+      springK: 36000,
+      springC: 2600,
+      arbFront: 16000,
+      arbRear: 10000,
       // `rideHeight` est la longueur libre de la suspension, pas la garde au
       // sol : elle doit valoir le rayon de roue, sinon le pneu est enterré au
-      // repos et la butée pousse en permanence.
-      rideHeight: 0.15,
+      // repos et la butée pousse en permanence. À 0,15 le plancher du modèle
+      // flottait à 12 mm de l'asphalte : le premier raccord de 3 cm passait
+      // dessous. 0,19 lui donne 46 mm de garde, sans changer la tenue.
+      rideHeight: 0.19,
       // Cotes du GLB, converties à l'identique (il est en centimètres) :
       // 168,4 × 124,8 × 50,5, pneus de rayon 13,9. Les essieux, mesurés sur
       // les paquets de sommets du bas (Object_6/Object_7), sont à z = -60 et
@@ -718,10 +730,13 @@ export const CARS: CarDef[] = [
       // 0,73 m d'empattement et 1,06 m de voie unique, d'où des roues physiques
       // posées entre les roues dessinées.
       wheelRadius: 0.139,
-      wheelTravel: 0.08,
+      wheelTravel: 0.1,
       brakeTorque: 2600,
-      maxSteer: 1.15,
-      steerRate: 4.4,
+      // 1,15 rad de braquage sur 1 m d'empattement, c'était un tête-à-queue à
+      // chaque coup de volant à vitesse : 0,62 rad (35°) braque encore court
+      // et laisse rattraper une glisse.
+      maxSteer: 0.62,
+      steerRate: 3.6,
       // Essieux mesurés sur le GLB : avant z = -0,60, arrière z = +0,42, soit
       // 1,02 m d'empattement. L'ancienne cote (0,73 m) venait d'une détection
       // qui confondait les roues avec le pare-chocs : les roues physiques
