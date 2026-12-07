@@ -16,6 +16,11 @@ export interface ShaderGrade {
   warmth: number;
   /** Froideur des ombres (0 = neutre). Le contraste des teintes fait le look. */
   shadowTint: number;
+  /**
+   * Part de la couleur que les hautes lumières rendent au blanc, comme un
+   * capteur réel. C'est ce qui empêche un ciel ou un panneau de virer au fluo.
+   */
+  highlight: number;
   vignette: number;
   grain: number;
   /** Courbe en S qui densifie les noirs (0 = linéaire). */
@@ -42,31 +47,33 @@ export const SHADER_PRESETS: readonly ShaderPreset[] = [
   {
     id: 'cinema',
     label: 'Cinéma',
-    detail: 'Ombres froides, hautes lumières chaudes, contraste marqué et grain fin.',
+    detail: 'Ombres un peu froides, hautes lumières chaudes, contraste doux et grain fin.',
     cost: '1 passe · léger',
     grade: {
-      contrast: 1.18,
-      saturation: 1.16,
-      warmth: 0.09,
-      shadowTint: 0.4,
-      vignette: 0.4,
-      grain: 0.028,
-      crush: 0.2,
+      contrast: 1.06,
+      saturation: 1.0,
+      warmth: 0.05,
+      shadowTint: 0.16,
+      highlight: 0.18,
+      vignette: 0.22,
+      grain: 0.012,
+      crush: 0.08,
     },
   },
   {
     id: 'vif',
     label: 'Vif',
-    detail: 'Couleurs franches, noirs denses et contraste net, sans grain.',
+    detail: 'Un peu plus de contraste et de couleur, sans pousser les teintes déjà vives.',
     cost: '1 passe · léger',
     grade: {
-      contrast: 1.3,
-      saturation: 1.45,
-      warmth: 0.02,
-      shadowTint: 0.08,
-      vignette: 0.1,
+      contrast: 1.08,
+      saturation: 1.08,
+      warmth: 0.01,
+      shadowTint: 0.02,
+      highlight: 0.1,
+      vignette: 0.05,
       grain: 0,
-      crush: 0.14,
+      crush: 0.04,
     },
   },
 ];

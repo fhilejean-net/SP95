@@ -116,6 +116,6 @@ export class GraphicsPanel {
 /** Approximation CSS du grade, pour montrer l'écart sans rendre la scène. */
 const PREVIEW_FILTERS: Record<ShaderPresetId, string> = {
   nature: 'none',
-  cinema: 'contrast(1.18) saturate(1.16) sepia(0.12) brightness(0.97)',
-  vif: 'contrast(1.3) saturate(1.45) brightness(1.03)',
+  cinema: 'contrast(1.06) saturate(1) sepia(0.04) brightness(0.99)',
+  vif: 'contrast(1.08) saturate(1.08)',
 };

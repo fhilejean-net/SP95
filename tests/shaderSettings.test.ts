@@ -22,15 +22,20 @@ function memoryStorage(initial: string | null = null) {
   };
 }
 
-test('shader presets keep Nature free and every colour profile in one pass', () => {
+test('shader presets keep Nature free and every colour profile natural', () => {
   assert.equal(SHADER_PRESETS[0].id, 'nature');
   assert.equal(SHADER_PRESETS[0].grade, null);
   assert.match(SHADER_PRESETS[0].cost, /0 passe/);
   for (const preset of SHADER_PRESETS.slice(1)) {
     assert.ok(preset.grade, `${preset.id} should grade`);
     assert.match(preset.cost, /^1 passe/);
-    assert.ok(preset.grade.contrast > 1);
-    assert.ok(preset.grade.saturation > 1);
+    // Les profils retouchent l'image, ils ne la saturent pas : au-delà de 1,1
+    // un ciel ou une carrosserie déjà franche part au fluo.
+    assert.ok(preset.grade.contrast > 1 && preset.grade.contrast <= 1.12);
+    assert.ok(preset.grade.saturation > 0.95 && preset.grade.saturation <= 1.1);
+    assert.ok(preset.grade.highlight > 0 && preset.grade.highlight <= 0.25);
+    assert.ok(preset.grade.shadowTint <= 0.2);
+    assert.ok(preset.grade.crush <= 0.1);
     assert.ok(preset.grade.vignette >= 0 && preset.grade.vignette < 1);
     assert.ok(preset.grade.grain >= 0 && preset.grade.grain < 0.1);
   }

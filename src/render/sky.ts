@@ -7,9 +7,11 @@ import { Sky } from 'three/addons/objects/Sky.js';
  * ressemblait à une autre. Chaque preset règle le soleil, le ciel, l'ambiance,
  * le brouillard, la couleur de fond et surtout l'exposition du rendu.
  *
- * Les valeurs sont mesurées à l'écran : sous le plein soleil, 0,62 d'exposition
- * garde le ciel bleu et les carrosseries claires detailées, là où 0,74 les
- * sortait blanches.
+ * Les valeurs sont mesurées à l'écran : avec le tone mapping AgX, 0,75
+ * d'exposition sous le plein soleil garde le ciel bleu et les carrosseries
+ * claires détaillées, là où 0,90 délavait l'herbe et les panneaux. AgX rend
+ * les mêmes scènes plus sombres qu'ACES à exposition égale — les valeurs
+ * ci-dessous valent pour lui, pas pour ACES.
  */
 export interface SkyPreset {
   id: string;
@@ -27,7 +29,7 @@ export interface SkyPreset {
   hemisphereGround: number;
   hemisphereIntensity: number;
   environmentIntensity: number;
-  /** Exposition du tone mapping ACES. */
+  /** Exposition du tone mapping AgX. */
   exposure: number;
   fogColor: number;
   fogNear: number;
@@ -40,7 +42,7 @@ export const NIGHT_PRESET: SkyPreset = {
   turbidity: 5, rayleigh: 0.2, mieCoefficient: 0.004, mieDirectionalG: 0.78,
   sunColor: 0x9cb6d5, sunIntensity: 0.08,
   hemisphereSky: 0x62758f, hemisphereGround: 0x1a201c, hemisphereIntensity: 0.25,
-  environmentIntensity: 0.06, exposure: 0.9,
+  environmentIntensity: 0.06, exposure: 1.3,
   fogColor: 0x0b1118, fogNear: 70, fogFar: 350, background: 0x090e15,
 };
 
@@ -60,7 +62,7 @@ export const SKY_PRESETS: SkyPreset[] = [
     hemisphereGround: 0x4a4538,
     hemisphereIntensity: 0.26,
     environmentIntensity: 0.3,
-    exposure: 0.66,
+    exposure: 0.95,
     fogColor: 0xaebcc4,
     fogNear: 460,
     fogFar: 1950,
@@ -81,7 +83,7 @@ export const SKY_PRESETS: SkyPreset[] = [
     hemisphereGround: 0x504b3e,
     hemisphereIntensity: 0.38,
     environmentIntensity: 0.3,
-    exposure: 0.74,
+    exposure: 1.06,
     fogColor: 0xbfc8cc,
     fogNear: 240,
     fogFar: 1250,
@@ -102,7 +104,7 @@ export const SKY_PRESETS: SkyPreset[] = [
     hemisphereGround: 0x46463f,
     hemisphereIntensity: 0.62,
     environmentIntensity: 0.42,
-    exposure: 0.76,
+    exposure: 1.09,
     fogColor: 0x9fa9b0,
     fogNear: 320,
     fogFar: 1500,
@@ -123,7 +125,7 @@ export const SKY_PRESETS: SkyPreset[] = [
     hemisphereGround: 0x5a5544,
     hemisphereIntensity: 0.3,
     environmentIntensity: 0.36,
-    exposure: 0.62,
+    exposure: 0.75,
     fogColor: 0xa9c0d2,
     fogNear: 520,
     fogFar: 2100,
