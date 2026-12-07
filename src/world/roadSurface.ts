@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { smoothTrackHeights } from './trackSmooth.ts';
 
 /**
  * Surface roulable du circuit, reconstruite à partir des triangles d'asphalte.
@@ -41,7 +42,7 @@ const MAX_QUAD_SPREAD = 1.6;
 const MAX_STEP = 0.3;
 const LIMIT_PASSES = 3;
 /** Deux sommets plus proches que ça sont le même point du maillage. */
-const WELD = 0.01;
+export const WELD = 0.01;
 /** Épaisseur au-dessus du sol en dessous de laquelle rien ne peut bloquer. */
 const PHANTOM_MIN_LIFT = 0.08;
 /** Au-delà, ce n'est plus un obstacle posé sur la piste (pont, passerelle). */
@@ -511,6 +512,122 @@ export function buildRoadMesh(meshes: THREE.Mesh[]): RoadSurface {
     decks,
     dropped,
   };
+}
+
+/**
+ * Lisse le relief de la **trame roulable**, puis repose ces cotes sur les
+ * maillages d'asphalte.
+ *
+ * L'ordre compte. Le découpage des faces fantômes de `buildRoadMesh` se fait
+ * sur la géométrie brute : un raccord de tablier escarpé y est écarté. Lissée
+ * d'abord, cette rampe passait sous le seuil de pente, la face était conservée
+ * et la couture redevenait un pli de 59° en pleine ligne droite. On lisse donc
+ * la trame **après** la découpe, puis on réécrit la même cote dans les sommets
+ * du rendu : la roue et l'œil voient toujours exactement la même surface.
+ */
+export function smoothRoadSurface(
+  road: RoadSurface,
+  meshes: THREE.Mesh[],
+): { moved: number; maxShift: number } {
+  const raw = road.vertices;
+  const smoothed = smoothTrackHeights(raw);
+  let moved = 0;
+  let maxShift = 0;
+  for (let i = 0; i < raw.length; i += 3) {
+    const shift = Math.abs(smoothed[i + 1] - raw[i + 1]);
+    if (shift > maxShift) maxShift = shift;
+    if (shift > 1e-4) moved++;
+  }
+  if (moved === 0) return { moved, maxShift };
+
+  // Nœuds de la trame par X/Z (la clé de soudure de `buildRoadMesh`) : un même
+  // pilier peut porter deux tabliers, on garde celui qui est à la bonne cote.
+  const nodes = new Map<string, number[]>();
+  for (let v = 0; v < raw.length / 3; v++) {
+    const key = `${Math.round(raw[v * 3] / WELD)}:${Math.round(raw[v * 3 + 2] / WELD)}`;
+    const list = nodes.get(key) ?? [];
+    list.push(v);
+    nodes.set(key, list);
+  }
+
+  const point = new THREE.Vector3();
+  const local = new THREE.Vector3();
+  const inverse = new THREE.Matrix4();
+  for (const mesh of meshes) {
+    const attribute = mesh.geometry.attributes.position as THREE.BufferAttribute | undefined;
+    if (!attribute) continue;
+    mesh.updateMatrixWorld(true);
+    inverse.copy(mesh.matrixWorld).invert();
+    let touched = false;
+    for (let i = 0; i < attribute.count; i++) {
+      point.fromBufferAttribute(attribute, i).applyMatrix4(mesh.matrixWorld);
+      // La clé exacte peut manquer d'un centimètre (arrondi du maillage face à
+      // celui de la soudure) : on regarde les huit cases autour avant de laisser
+      // le sommet brut. Deux sommets de Suzuka tombaient dans ce trou, sur la
+      // couture de la ligne droite.
+      let best = -1;
+      let bestDy = 2.01;
+      for (let dz = -1; dz <= 1; dz++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const list = nodes.get(
+            `${Math.round(point.x / WELD) + dx}:${Math.round(point.z / WELD) + dz}`,
+          );
+          if (!list) continue;
+          for (const v of list) {
+            const dy = Math.abs(raw[v * 3 + 1] - point.y);
+            if (dy < bestDy) {
+              bestDy = dy;
+              best = v;
+            }
+          }
+        }
+      }
+      if (best < 0 || Math.abs(smoothed[best * 3 + 1] - point.y) < 1e-4) continue;
+      local.set(point.x, smoothed[best * 3 + 1], point.z).applyMatrix4(inverse);
+      attribute.setXYZ(i, local.x, local.y, local.z);
+      touched = true;
+    }
+    if (!touched) continue;
+    attribute.needsUpdate = true;
+    mesh.geometry.computeVertexNormals();
+    mesh.geometry.computeBoundingSphere();
+    mesh.geometry.computeBoundingBox();
+  }
+
+  road.vertices.set(smoothed);
+  // Le lissage peut incliner une face au-delà du seuil de roulabilité (le
+  // ruban de 20 cm qui couvre la couture de la ligne droite passait de 59° à
+  // 79°). Ces faces ne sont pas de la route : on les retire de la trame, comme
+  // `buildRoadMesh` le fait à la construction, et on recalcule la pente max.
+  const kept: number[] = [];
+  let maxGrade = 0;
+  for (let t = 0; t + 2 < road.indices.length; t += 3) {
+    const a = road.indices[t];
+    const b = road.indices[t + 1];
+    const c = road.indices[t + 2];
+    const ux = smoothed[b * 3] - smoothed[a * 3];
+    const uy = smoothed[b * 3 + 1] - smoothed[a * 3 + 1];
+    const uz = smoothed[b * 3 + 2] - smoothed[a * 3 + 2];
+    const vx = smoothed[c * 3] - smoothed[a * 3];
+    const vy = smoothed[c * 3 + 1] - smoothed[a * 3 + 1];
+    const vz = smoothed[c * 3 + 2] - smoothed[a * 3 + 2];
+    const nx = uy * vz - uz * vy;
+    const ny = uz * vx - ux * vz;
+    const nz = ux * vy - uy * vx;
+    const length = Math.hypot(nx, ny, nz);
+    if (length < 1e-9) continue;
+    const upward = Math.abs(ny) / length;
+    if (upward < MIN_UPWARD) continue;
+    maxGrade = Math.max(maxGrade, Math.tan(Math.acos(Math.min(1, upward))) * 100);
+    // Une face du modèle peut être authorée à l'envers : la roue lirait une
+    // normale vers le bas et la suspension pousserait dans le sol.
+    if (ny < 0) kept.push(a, c, b);
+    else kept.push(a, b, c);
+  }
+  road.indices = new Uint32Array(kept);
+  road.triangles = kept.length / 3;
+  road.maxGrade = maxGrade;
+  return { moved, maxShift };
 }
 
 export type RoadQuery = (x: number, z: number, reference?: number) => number | null;

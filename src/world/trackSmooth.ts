@@ -166,15 +166,12 @@ export function smoothTrackHeights(
       // de la trame est un patchwork de triangles qui ne partagent pas leurs
       // arêtes, donc le test topologique classique (arête d'un seul triangle)
       // déclarait 93 % des sommets « bords » et ne protégeait rien.
-      let openEdge = false;
-      if (n >= 4) {
-        bearings.sort((p, q) => p - q);
-        let widest = bearings[0] + Math.PI * 2 - bearings[n - 1];
-        for (let i = 1; i < n; i++) {
-          widest = Math.max(widest, bearings[i] - bearings[i - 1]);
-        }
-        openEdge = widest > Math.PI * 0.98;
+      bearings.sort((p, q) => p - q);
+      let widest = bearings[0] + Math.PI * 2 - bearings[n - 1];
+      for (let i = 1; i < n; i++) {
+        widest = Math.max(widest, bearings[i] - bearings[i - 1]);
       }
+      const openEdge = widest > Math.PI * 0.98;
       // y = a + b·x + c·z, par les moindres carrés (Cramer 3×3).
       const det = (m: number[]): number =>
         m[0] * (m[4] * m[8] - m[5] * m[7]) -

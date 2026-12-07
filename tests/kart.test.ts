@@ -125,27 +125,37 @@ test('à 100, 130 et 145 km/h le braquage maximal ne dépasse pas le pic du pneu
     let peakBody = 0;
     let minUp = 1;
     let yaw = 0;
+    // Le volant effectif : c'est lui qui distingue la loi géométrique d'un
+    // plancher qui maintiendrait 1,7° de braquage à 130 km/h.
+    let minLock = Infinity;
     for (let i = 0; i < Math.round(2 / TICK); i++) {
       car.step(TICK, input, world);
       world.step();
       const front = car.telemetryState.wheels.find((wheel) => wheel.name === 'FL');
       peakSlip = Math.max(peakSlip, Math.abs(front?.slipAngle ?? 0));
       peakBody = Math.max(peakBody, Math.abs(car.telemetryState.slipAngle));
+      minLock = Math.min(minLock, Math.abs(front?.steer ?? 0));
       const q = car.rotation;
       minUp = Math.min(minUp, 1 - 2 * (q.x * q.x + q.z * q.z));
       yaw = Math.max(yaw, Math.abs(car.body.angvel().y));
     }
-    return { peakSlip, peakBody, minUp, yaw };
+    return { peakSlip, peakBody, minUp, yaw, minLock };
   };
   for (const entry of [100, 130, 145]) {
     const result = await corner(entry);
     assert.ok(
-      result.peakSlip < 0.17,
-      `à ${entry} km/h le pneu avant glisse de ${((result.peakSlip * 180) / Math.PI).toFixed(0)}°, au-delà de son pic`,
+      result.peakSlip < 0.12,
+      `à ${entry} km/h le pneu avant glisse de ${((result.peakSlip * 180) / Math.PI).toFixed(1)}°, au-delà de son pic`,
     );
     assert.ok(
-      result.peakBody < (6 * Math.PI) / 180,
-      `à ${entry} km/h la caisse part de ${((result.peakBody * 180) / Math.PI).toFixed(0)}°`,
+      result.peakBody < (4 * Math.PI) / 180,
+      `à ${entry} km/h la caisse part de ${((result.peakBody * 180) / Math.PI).toFixed(1)}°`,
+    );
+    // L'ancien plancher de 0,03 rad gardait 1,7° de volant à 130 : ce test-là
+    // passait (< 0,17 rad de glissement) et laissait le T1 glisser.
+    assert.ok(
+      result.minLock < 0.02,
+      `le volant reste à ${(result.minLock * 1000).toFixed(0)} mrad à ${entry} km/h : plancher trop haut`,
     );
     assert.ok(result.yaw > 0.3, `à ${entry} km/h le kart ne tourne pas : ${result.yaw.toFixed(2)} rad/s`);
     assert.ok(
@@ -154,7 +164,6 @@ test('à 100, 130 et 145 km/h le braquage maximal ne dépasse pas le pic du pneu
     );
   }
 });
-
 
 type Road = (x: number, z: number) => number;
 
