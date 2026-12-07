@@ -255,6 +255,20 @@ export async function loadRiderVisual(): Promise<RiderVisual | null> {
     metalness: 0,
     envMapIntensity: 0.18,
   });
+  // Les manches reprennent le cuir sombre de la veste : des manches bleu-gris
+  // se lisaient comme des pièces rapportées sur une veste noire.
+  const sleeveMaterial = new THREE.MeshStandardMaterial({
+    color: 0x1b1d22,
+    roughness: 0.7,
+    metalness: 0.02,
+    envMapIntensity: 0.12,
+  });
+  const gloveMaterial = new THREE.MeshStandardMaterial({
+    color: 0x17181d,
+    roughness: 0.5,
+    metalness: 0.03,
+    envMapIntensity: 0.16,
+  });
 
   const group = new THREE.Group();
   group.name = 'rider';
@@ -275,8 +289,9 @@ export async function loadRiderVisual(): Promise<RiderVisual | null> {
 
   const thighLen = hipY - kneeY;
   const shinLen = kneeY - ankleY;
+  /** Longueurs anatomiques du bras, en mètres, pour ce pilote de 1,78 m. */
   const armUpper = 0.3;
-  const armFore = 0.26;
+  const armFore = 0.27;
 
   interface Limb {
     side: number;
@@ -285,9 +300,9 @@ export async function loadRiderVisual(): Promise<RiderVisual | null> {
     boot: THREE.Group;
     shoulder: THREE.Group;
     forearm: THREE.Group;
-    upperArm: THREE.Mesh;
     foreArm: THREE.Mesh;
-    glove: THREE.Mesh;
+    cuff: THREE.Mesh;
+    glove: THREE.Group;
   }
   const limbs: Limb[] = [];
 
@@ -328,34 +343,74 @@ export async function loadRiderVisual(): Promise<RiderVisual | null> {
     shinGroup.add(ball(0.07));
     thighGroup.add(ball(0.075));
 
-    const shoulderJoint = new THREE.Vector3(side * 0.19, shoulderY - 0.01, 0);
+    // L'épaule est au bord de la veste, pas contre le sternum : à 0,19 les
+    // manches semblaient sortir de la poitrine et les bras croisaient le cadre.
+    const shoulderJoint = new THREE.Vector3(side * 0.225, shoulderY - 0.015, 0);
     const shoulder = new THREE.Group();
     shoulder.position.copy(shoulderJoint).sub(hipOrigin);
     spine.add(shoulder);
-    const deltoid = ball(0.085);
-    deltoid.position.set(-side * 0.015, -0.03, 0.004);
-    deltoid.scale.set(1.04, 0.92, 1.02);
+    const deltoid = new THREE.Mesh(new THREE.SphereGeometry(0.07, 14, 10), sleeveMaterial);
+    deltoid.position.set(-side * 0.01, -0.02, 0.004);
+    deltoid.scale.set(1.02, 0.88, 1.02);
     deltoid.castShadow = true;
     shoulder.add(deltoid);
 
-    const upperArm = new THREE.Mesh(sleeve(armUpper, 0.05, 0.044), leather);
+    const upperArm = new THREE.Mesh(sleeve(armUpper, 0.05, 0.043), sleeveMaterial);
     upperArm.castShadow = true;
     shoulder.add(upperArm);
 
     const forearm = new THREE.Group();
     forearm.position.set(0, -armUpper, 0);
     shoulder.add(forearm);
-    const foreArm = new THREE.Mesh(sleeve(armFore, 0.044, 0.038), leather);
+    const foreArm = new THREE.Mesh(sleeve(armFore, 0.045, 0.037), sleeveMaterial);
     foreArm.castShadow = true;
     forearm.add(foreArm);
-    forearm.add(ball(0.043));
-    const glove = new THREE.Mesh(new THREE.SphereGeometry(0.048, 12, 9), leather);
+    // Coude : une rotule de cuir plus large que la manche casse la ligne du
+    // tuyau et marque l'articulation.
+    const elbow = ball(0.045);
+    elbow.scale.set(1.05, 1, 1.05);
+    elbow.castShadow = true;
+    forearm.add(elbow);
+
+    // Main posée sur la poignée : paume au-dessus du guidon, quatre doigts
+    // qui passent devant, pouce côté réservoir. Le groupe est orienté dans
+    // `update` sur l'axe réel du guidon, sinon les doigts flottent à côté.
+    const glove = new THREE.Group();
     glove.position.set(0, -armFore, 0);
-    glove.scale.set(0.9, 0.8, 1.2);
-    glove.castShadow = true;
+    const palm = new THREE.Mesh(new THREE.SphereGeometry(0.05, 12, 10), gloveMaterial);
+    palm.scale.set(0.75, 0.55, 1.05);
+    palm.position.set(0.005, 0.022, 0);
+    palm.castShadow = true;
+    glove.add(palm);
+    const heel = new THREE.Mesh(new THREE.SphereGeometry(0.034, 10, 8), gloveMaterial);
+    heel.position.set(-0.03, 0.012, 0);
+    heel.castShadow = true;
+    glove.add(heel);
+    for (let finger = 0; finger < 4; finger++) {
+      const joint = -0.033 + finger * 0.022;
+      const capsule = new THREE.Mesh(new THREE.CapsuleGeometry(0.011, 0.04, 4, 6), gloveMaterial);
+      capsule.position.set(0.034, -0.004, joint);
+      capsule.castShadow = true;
+      glove.add(capsule);
+      const knuckle = new THREE.Mesh(new THREE.SphereGeometry(0.011, 7, 5), gloveMaterial);
+      knuckle.position.set(0.028, 0.024, joint);
+      knuckle.castShadow = true;
+      glove.add(knuckle);
+    }
+    const thumb = new THREE.Mesh(new THREE.CapsuleGeometry(0.012, 0.035, 4, 6), gloveMaterial);
+    thumb.rotation.z = Math.PI / 2;
+    thumb.position.set(-0.012, 0.004, -side * 0.046);
+    thumb.castShadow = true;
+    glove.add(thumb);
     forearm.add(glove);
 
-    limbs.push({ side, thigh: thighGroup, shin: shinGroup, boot: bootGroup, shoulder, forearm, upperArm, foreArm, glove });
+    // Manchette de cuir au poignet : elle couvre la jonction manche-gant.
+    const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.037, 0.055, 12), leather);
+    cuff.position.y = -armFore + 0.03;
+    cuff.castShadow = true;
+    forearm.add(cuff);
+
+    limbs.push({ side, thigh: thighGroup, shin: shinGroup, boot: bootGroup, shoulder, forearm, foreArm, cuff, glove });
   }
 
   const anchors: RiderAnchors = {
@@ -424,6 +479,18 @@ export async function loadRiderVisual(): Promise<RiderVisual | null> {
   // hanche et le repose-pied, sinon la jambe se plie à l'envers.
   const legBend = new THREE.Vector3(0, -0.4, -1);
   const armBend = new THREE.Vector3(0, -0.5, -0.1);
+  // Orientation de la main : la paume suit le guidon (axe X de la moto) et
+  // reste au-dessus, les doigts devant. Sans cela le poing tournait avec
+  // l'avant-bras et se présentait de travers sur la poignée.
+  const handBikeQuat = new THREE.Quaternion();
+  const handParentQuat = new THREE.Quaternion();
+  const handInverse = new THREE.Quaternion();
+  const handBar = new THREE.Vector3();
+  const handUp = new THREE.Vector3();
+  const handX = new THREE.Vector3();
+  const handY = new THREE.Vector3();
+  const handZ = new THREE.Vector3();
+  const handMatrix = new THREE.Matrix4();
 
   return {
     group,
@@ -434,7 +501,9 @@ export async function loadRiderVisual(): Promise<RiderVisual | null> {
       const wheelie = Math.max(0, Math.min(1, pose.pitch / 0.9));
       const breathe = Math.sin(pose.time * 2.1) * 0.012;
 
-      spine.rotation.x = 0.17 + load * 0.15 - brace * 0.09 - wheelie * 0.22 + breathe;
+      // Le buste avance sur le guidon : c'est ce qui laisse aux bras la
+      // distance d'un coude plié, au lieu de les tendre vers les poignées.
+      spine.rotation.x = 0.3 + load * 0.15 - brace * 0.09 - wheelie * 0.22 + breathe;
       spine.rotation.z = -pose.lean * 0.3;
       spine.rotation.y = pose.steer * 0.12;
       headGroup.rotation.x = -spine.rotation.x * 0.75;
@@ -458,15 +527,43 @@ export async function loadRiderVisual(): Promise<RiderVisual | null> {
         armTarget.copy(left ? anchors.gripL : anchors.gripR).sub(hipOrigin).applyQuaternion(inverse);
         armTarget.applyQuaternion(spineInverse);
         hipPoint.copy(limb.shoulder.position);
-        armBend.set(limb.side * 0.9, -0.4, -0.15);
+        // Coudes sortis et hauts : un pilote ne les colle pas à la taille.
+        armBend.set(limb.side * 0.6, -0.25, -0.15);
         const reachToGrip = armTarget.distanceTo(hipPoint);
-        const upperLen = Math.max(0.16, reachToGrip * 0.55);
-        const foreLen = Math.max(0.14, reachToGrip * 0.51);
+        // Longueurs fixes : c'est la distance épaule-poignet qui plie le coude.
+        // Avant, chaque bras s'allongeait jusqu'à 1,06 × cette distance, donc
+        // restait presque droit quelles que soient les poignées.
+        const upperLen = armUpper;
+        // Le bras s'allonge de 3 cm au maximum quand le pilote s'accroche
+        // (wheelie, freinage), pour que les gants ne décollent pas du guidon.
+        const foreLen = Math.min(0.3, Math.max(armFore, reachToGrip - upperLen));
         solve(limb.shoulder, limb.forearm, hipPoint, armTarget, upperLen, foreLen, armBend);
-        limb.upperArm.scale.y = upperLen / armUpper;
         limb.foreArm.scale.y = foreLen / armFore;
         limb.forearm.position.y = -upperLen;
+        limb.cuff.position.y = -foreLen + 0.03;
         limb.glove.position.y = -foreLen;
+        const bike = group.parent;
+        if (bike) {
+          bike.updateWorldMatrix(true, false);
+          bike.getWorldQuaternion(handBikeQuat);
+        } else {
+          handBikeQuat.identity();
+        }
+        limb.forearm.updateWorldMatrix(true, false);
+        limb.forearm.getWorldQuaternion(handParentQuat);
+        handInverse.copy(handParentQuat).invert();
+        // Le guidon tourne avec la direction : l'axe des gants doit suivre,
+        // pas rester sur l'axe X fixe de la moto.
+        handBar
+          .set(Math.cos(pose.steer), 0, Math.sin(pose.steer))
+          .applyQuaternion(handBikeQuat)
+          .applyQuaternion(handInverse);
+        handUp.set(0, 1, 0).applyQuaternion(handBikeQuat).applyQuaternion(handInverse);
+        handZ.copy(handBar).normalize();
+        handX.crossVectors(handUp, handZ).normalize();
+        handY.crossVectors(handZ, handX).normalize();
+        handMatrix.makeBasis(handX, handY, handZ);
+        limb.glove.quaternion.setFromRotationMatrix(handMatrix);
       }
     },
     dispose() {
@@ -476,6 +573,8 @@ export async function loadRiderVisual(): Promise<RiderVisual | null> {
       });
       for (const surface of surfaces) surface.material.dispose();
       leather.dispose();
+      sleeveMaterial.dispose();
+      gloveMaterial.dispose();
     },
   };
 }

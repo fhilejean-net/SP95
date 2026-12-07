@@ -383,7 +383,10 @@ export async function loadBikeVisual(spec: BikeSpec): Promise<BikeVisual> {
     // his hips, so the group is pushed down by the hip height. The longer torso
     // of the modelled biker put his hips on the tank instead of the saddle, so
     // he is sat further back than the box's front third.
-    rider.group.position.set(0, seatTop + 0.04 - RIDER_HIP_HEIGHT, seatZ + 0.22);
+    // Le pilote modélisé était assis trop en arrière sur la selle, ce qui
+    // tendait ses bras vers le guidon : 5 cm en avant posent ses hanches sur
+    // la selle et laissent au coude la place de se plier.
+    rider.group.position.set(0, seatTop + 0.04 - RIDER_HIP_HEIGHT, seatZ + 0.17);
     bodyRig.add(rider.group);
 
     // Boots: the footpegs sit a hand's width below the saddle and just behind
