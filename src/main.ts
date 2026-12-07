@@ -80,7 +80,12 @@ import {
   saveShaderPreset,
   type ShaderPresetId,
 } from './game/shaderSettings.ts';
-import { applyShaderGrade, createShaderGradePass, updateShaderGradePass } from './render/shaderGrade.ts';
+import {
+  SCENE_TONE_MAPPING,
+  applyShaderGrade,
+  createShaderGradePass,
+  updateShaderGradePass,
+} from './render/shaderGrade.ts';
 import { ChaseCamera, cameraModeLabel } from './core/camera.ts';
 
 /** Les vues du replay, dans l'ordre où `C` les fait défiler. */
@@ -198,7 +203,7 @@ function makeRenderer(lowFx: boolean): THREE.WebGLRenderer {
   // les hautes lumières comme un négatif : mesuré sur la même image de Suzuka
   // à luminance égale, la saturation moyenne passe de 0,369 à 0,298 et les
   // pixels très saturés de 27,8 % à 5,4 %, sans une passe de plus.
-  renderer.toneMapping = THREE.AgXToneMapping;
+  renderer.toneMapping = SCENE_TONE_MAPPING;
   renderer.toneMappingExposure = 1;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   // Debug telemetry should count every pass of the frame.
