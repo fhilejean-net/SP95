@@ -1466,12 +1466,14 @@ body.touch #abs-chip {
   background: linear-gradient(135deg, #364450, #8fa9bd 55%, #efe1c5);
 }
 
+/* Les pastilles suivent les profils réels : ni orange fluo ni cyan électrique,
+   un contraste de teintes doux et des couleurs déjà vives non amplifiées. */
 .graphics-swatch[data-preset="cinema"] {
-  background: linear-gradient(135deg, #4c382a, #d18b45 52%, #456476);
+  background: linear-gradient(135deg, #3b4148, #b08a63 52%, #59666f);
 }
 
 .graphics-swatch[data-preset="vif"] {
-  background: linear-gradient(135deg, #116d86, #f2a33c 52%, #c9352d);
+  background: linear-gradient(135deg, #3c6a74, #c98f4e 52%, #9a4a44);
 }
 
 .graphics-copy {

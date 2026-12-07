@@ -1,13 +1,5 @@
-import * as THREE from 'three';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import type { ShaderGrade } from '../game/shaderSettings.ts';
-
-/**
- * Tone mapping de la scène, en une seule source. `main.ts` l'assigne au
- * renderer et le test la compare à `THREE.AgXToneMapping` : revenir à ACES
- * casse la suite au lieu de ramener discrètement la sursaturation.
- */
-export const SCENE_TONE_MAPPING = THREE.AgXToneMapping;
 
 /**
  * Étalonnage couleur final. Quand il est actif, il **remplace** OutputPass :

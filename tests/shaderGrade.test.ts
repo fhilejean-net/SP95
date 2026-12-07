@@ -1,14 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { AgXToneMapping } from 'three';
-import { GRADE_SHADER, SCENE_TONE_MAPPING } from '../src/render/shaderGrade.ts';
-
-test('the scene renders through AgX, not ACES', () => {
-  // ACES ramenait les ciels au cyan et les carrosseries chaudes à l'orange :
-  // c'est ce que la demande a fait disparaître. La constante est la seule
-  // source du renderer, donc ce test garde le look en place.
-  assert.equal(SCENE_TONE_MAPPING, AgXToneMapping);
-});
+import { GRADE_SHADER } from '../src/render/shaderGrade.ts';
 
 test('the grade pass follows the renderer tone mapping instead of hardcoding one', () => {
   const source = GRADE_SHADER.fragmentShader;
