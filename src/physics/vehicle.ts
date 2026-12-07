@@ -689,7 +689,14 @@ export class Vehicle {
     const lock = countering
       ? this.spec.maxSteer
       : input.handbrake
-        ? Math.min(this.spec.maxSteer, 0.3)
+        ? // Même loi qu'avant le verrou géométrique : une course franche à
+          // basse vitesse (0,31 rad à 95 km/h, de quoi placer la voiture), mais
+          // qui se resserre avec la vitesse. Un 0,3 rad fixe donnait 88° de
+          // glisse à 200 km/h, un comportement que personne n'a demandé.
+          Math.min(
+            this.spec.maxSteer,
+            Math.max(0.16, this.spec.maxSteer / (1 + absSpeed * 0.052)),
+          )
         : // Plancher à 0,006 rad : il ne reprend la main qu'au-delà de ~230 km/h.
           // À 0,03 il bridait dès 105 km/h et forçait 1,7° de volant à 130 : le
           // pneu avant arrivait à 98 % de son pic, exactement la glisse que la
@@ -775,9 +782,12 @@ export class Vehicle {
     // gutless below 40 km/h.
     // Un premier rapport très court reflète le volant comme une masse énorme à
     // la roue : le kart (26:1, roue de 0,139 m) traînait 7,8 tonnes et
-    // plafonnait à 17 km/h. On borne ce que le volant ajoute à 70 % de
-    // l'inertie `m·r²` que la caisse oppose déjà à sa roue. Toutes les autres
-    // voitures (rapport total ≤ 15) restent sous ce plafond et ne changent pas.
+    // plafonnait à 17 km/h. On borne ce que le volant ajoute **par roue
+    // motrice** à 0,35 m·r² : il pèse alors au plus la moitié de ce que la
+    // caisse oppose à cette roue. À l'ancien 0,7 il pesait deux fois plus que
+    // la voiture, et le kart accélérait au rythme de son volant virtuel — le
+    // couple moteur n'y changeait rien. Toutes les autres voitures (rapport
+    // total ≤ 15) restent sous ce plafond et ne changent pas.
     const reflectedRaw = ENGINE_INERTIA * totalRatio * totalRatio * (1 - drive.clutchSlip);
     // Le plafond se mesure **par roue motrice**, pas pour l'essieu : à 0,7 m·r²
     // chaque roue du kart traînait 1,49 kg·m² de volant, deux fois l'inertie que

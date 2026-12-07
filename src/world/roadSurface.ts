@@ -64,7 +64,7 @@ const COLLAR_MAX_GAP = 0.5;
  * le rayon ne doit pas la lire comme un sol — sur les 2 995 triangles
  * d'asphalte, 118 sont dans ce cas et faisaient sauter la caisse.
  */
-export const MIN_UPWARD = 0.8;
+const MIN_UPWARD = 0.8;
 
 export interface RoadSurface {
   vertices: Float32Array;
@@ -617,7 +617,10 @@ export function smoothRoadSurface(
     const length = Math.hypot(nx, ny, nz);
     if (length < 1e-9) continue;
     const upward = Math.abs(ny) / length;
-    if (upward < MIN_UPWARD) continue;
+    if (upward < MIN_UPWARD) {
+      road.dropped++;
+      continue;
+    }
     maxGrade = Math.max(maxGrade, Math.tan(Math.acos(Math.min(1, upward))) * 100);
     // Une face du modèle peut être authorée à l'envers : la roue lirait une
     // normale vers le bas et la suspension pousserait dans le sol.
