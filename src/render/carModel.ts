@@ -56,22 +56,43 @@ const WHEEL_RADIUS_MAX_RATIO = 0.22;
 /** Une pièce muette (jante, écrou) tient dans le pneu ; une aile dépasse. */
 const WHEEL_CONTAINMENT = 1.02;
 /**
- * Réflexions : le ciel et les néons de la piste arrivent par l'environnement.
- * À 1, une peinture claire sous le plein soleil sortait blanche sur toute sa
- * surface : le clearcoat renvoyait le ciel entier. 0,62 garde le vernis sans
- * brûler la couleur de base.
+ * Réflexions : le ciel arrive par l'environnement. À 1, une peinture claire
+ * sous le plein soleil sortait blanche sur toute sa surface ; même à 0,62, le
+ * vernis renvoyait encore assez de ciel pour délaver l'orange de la Supra en
+ * pêche. 0,35 garde un vernis vivant sans blanchir la couleur de base.
  */
-const ENV_INTENSITY = 0.62;
+const ENV_INTENSITY = 0.35;
 /** Peinture vernie : une couche de clearcoat par-dessus la couleur de base. */
-const PAINT_MATERIAL = /paint|body|colou?r|carrosserie|peinture/i;
-const PAINT_CLEARCOAT = 1;
-const PAINT_CLEARCOAT_ROUGHNESS = 0.055;
+const PAINT_MATERIAL = /paint|body|colou?r|carrosserie|peinture|textured/i;
+/**
+ * Un vernis assez fin pour ne plus blanchir la teinte au soleil, mais encore
+ * présent : sans lui la carrosserie devenait complètement mate et perdait le
+ * galbe des ailes. Le ciel reste à 0,08, le clearcoat à 0,08.
+ */
+const PAINT_ENV_INTENSITY = 0.08;
+const PAINT_CLEARCOAT = 0.08;
+const PAINT_CLEARCOAT_ROUGHNESS = 0.3;
+/**
+ * Certains modèles déclarent une peinture `metallicFactor` à 1 (défaut glTF)
+ * sans carte de métal : la carrosserie devient un miroir qui renvoie le ciel
+ * blanc et sort pêche. Une peinture de voiture reste peu métallique.
+ */
+const PAINT_METALNESS_MAX = 0.03;
+
+/**
+ * La livrée de la Supra F&F est un orange très jaune ; sous le soleil chaud et
+ * l'AgX, il vire à la pêche. Une teinte légèrement plus rouge rend la
+ * carrosserie orange sans toucher aux autres voitures.
+ */
+const SUPRA_PAINT_TINT = new THREE.Color(0xffd8b8);
+const WHITE_PAINT = new THREE.Color(0xffffff);
 
 /**
  * Convertit une peinture en matériau physique verni. Les autres matières
  * (pneus, jantes, verre) sont rendues telles quelles : un clearcoat sur un pneu
  * le rend huileux.
  */
+
 function glossPaint(material: THREE.Material): THREE.Material {
   if (!(material instanceof THREE.MeshStandardMaterial)) return material;
   if (material.transparent || !PAINT_MATERIAL.test(material.name ?? '')) return material;
@@ -81,16 +102,20 @@ function glossPaint(material: THREE.Material): THREE.Material {
   // plantait là et le jeu retombait sur la voiture de secours.
   const paint = new THREE.MeshPhysicalMaterial({
     name: material.name,
-    color: material.color ? material.color.clone() : new THREE.Color(0xffffff),
+    color: (material.color ? material.color.clone() : WHITE_PAINT.clone()).multiply(
+      /supra/i.test(material.name ?? '') ? SUPRA_PAINT_TINT : WHITE_PAINT,
+    ),
     map: material.map ?? null,
     normalMap: material.normalMap ?? null,
     normalScale: material.normalScale ? material.normalScale.clone() : new THREE.Vector2(1, 1),
     aoMap: material.aoMap ?? null,
     aoMapIntensity: material.aoMapIntensity ?? 1,
     roughnessMap: material.roughnessMap ?? null,
-    roughness: material.roughness,
-    metalnessMap: material.metalnessMap ?? null,
-    metalness: material.metalness,
+    roughness: Math.max(material.roughness, 0.45),
+    // La carte de métal du GLB rendait le vernis réfléchissant : sur une
+    // carrosserie peinte elle n'a pas de sens, on garde une teinte saturée.
+    metalnessMap: null,
+    metalness: Math.min(material.metalness, PAINT_METALNESS_MAX),
     emissive: material.emissive ? material.emissive.clone() : new THREE.Color(0x000000),
     emissiveMap: material.emissiveMap ?? null,
     emissiveIntensity: material.emissiveIntensity ?? 1,
@@ -102,8 +127,15 @@ function glossPaint(material: THREE.Material): THREE.Material {
     depthWrite: material.depthWrite,
     clearcoat: PAINT_CLEARCOAT,
     clearcoatRoughness: PAINT_CLEARCOAT_ROUGHNESS,
-    envMapIntensity: ENV_INTENSITY,
+    envMapIntensity: PAINT_ENV_INTENSITY,
   });
+  // `new MeshPhysicalMaterial()` part avec le spéculaire plein (1) : le ciel
+  // s'y reflétait en blanc et délavait la teinte. On le plafonne à 0,12.
+  if (material instanceof THREE.MeshPhysicalMaterial) {
+    paint.specularIntensity = Math.min(material.specularIntensity, 0.12);
+    paint.specularColor.copy(material.specularColor);
+    paint.ior = material.ior;
+  }
   return paint;
 }
 
