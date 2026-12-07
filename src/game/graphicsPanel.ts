@@ -1,4 +1,4 @@
-import { SHADER_PRESETS, type ShaderPresetId } from './shaderSettings.ts';
+import { SHADER_PRESETS, findShaderPreset, type ShaderPresetId } from './shaderSettings.ts';
 
 function el<T extends HTMLElement>(id: string): T {
   const node = document.getElementById(id);
@@ -113,9 +113,24 @@ export class GraphicsPanel {
   }
 }
 
-/** Approximation CSS du grade, pour montrer l'écart sans rendre la scène. */
+/**
+ * Approximation CSS du grade, pour montrer l'écart sans rendre la scène.
+ * Contraste et saturation sortent des profils : retoucher un preset met
+ * l'aperçu à jour au lieu de laisser deux jeux de nombres diverger.
+ */
+function previewFilter(id: ShaderPresetId): string {
+  const grade = findShaderPreset(id).grade;
+  if (!grade) return 'none';
+  return [
+    `contrast(${grade.contrast})`,
+    `saturate(${grade.saturation})`,
+    `sepia(${(grade.warmth * 0.8).toFixed(3)})`,
+    `brightness(${(1 - grade.shadowTint * 0.05).toFixed(3)})`,
+  ].join(' ');
+}
+
 const PREVIEW_FILTERS: Record<ShaderPresetId, string> = {
   nature: 'none',
-  cinema: 'contrast(1.06) saturate(1) sepia(0.04) brightness(0.99)',
-  vif: 'contrast(1.08) saturate(1.08)',
+  cinema: previewFilter('cinema'),
+  vif: previewFilter('vif'),
 };

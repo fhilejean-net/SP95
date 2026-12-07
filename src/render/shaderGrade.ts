@@ -55,8 +55,15 @@ export const GRADE_SHADER = {
     void main() {
       vec3 linear = texture2D(tDiffuse, vUv).rgb;
       // Alias injecté par three (toneMappingExposure compris) : la passe suit
-      // exactement le tone mapping choisi par le renderer, AgX ici.
-      vec3 color = sRGBTransferOETF(vec4(toneMapping(linear), 1.0)).rgb;
+      // exactement le tone mapping choisi par le renderer, AgX ici. Le garde
+      // couvre un renderer passé en NoToneMapping : la passe reste alors
+      // linéaire au lieu de ne pas compiler.
+      #ifdef TONE_MAPPING
+        vec3 mapped = toneMapping(linear);
+      #else
+        vec3 mapped = linear;
+      #endif
+      vec3 color = sRGBTransferOETF(vec4(mapped, 1.0)).rgb;
 
       // Contraste autour du gris moyen, puis saturation autour de la luma
       // Rec. 709. On borne le résultat à zéro : un contraste > 1 peut sortir
@@ -110,16 +117,27 @@ export function createShaderGradePass(): ShaderPass {
   return pass;
 }
 
+/**
+ * Champ du profil → uniforme GLSL. Le `Record` est exhaustif à la
+ * compilation : ajouter un champ à `ShaderGrade` sans le brancher ne compile
+ * pas, au lieu de laisser silencieusement la valeur par défaut du shader.
+ */
+const GRADE_UNIFORMS: Record<keyof ShaderGrade, string> = {
+  contrast: 'uContrast',
+  saturation: 'uSaturation',
+  warmth: 'uWarmth',
+  shadowTint: 'uShadowTint',
+  highlight: 'uHighlight',
+  crush: 'uCrush',
+  vignette: 'uVignette',
+  grain: 'uGrain',
+};
+
 export function applyShaderGrade(pass: ShaderPass, grade: ShaderGrade): void {
   const uniforms = pass.uniforms as Record<string, { value: number }>;
-  uniforms.uContrast.value = grade.contrast;
-  uniforms.uSaturation.value = grade.saturation;
-  uniforms.uWarmth.value = grade.warmth;
-  uniforms.uShadowTint.value = grade.shadowTint;
-  uniforms.uHighlight.value = grade.highlight;
-  uniforms.uCrush.value = grade.crush;
-  uniforms.uVignette.value = grade.vignette;
-  uniforms.uGrain.value = grade.grain;
+  for (const key of Object.keys(GRADE_UNIFORMS) as (keyof ShaderGrade)[]) {
+    uniforms[GRADE_UNIFORMS[key]].value = grade[key];
+  }
 }
 
 export function updateShaderGradePass(
