@@ -199,6 +199,16 @@ export interface VehicleSpec {
   /** Collider half extents: across, up, along. */
   bodyHalf: { x: number; y: number; z: number };
   /**
+   * Cote du centre de masse dans le repère de la caisse, en mètres (négative :
+   * sous l'origine). C'est elle qui décide du seuil de basculement : à 1,01 m de
+   * voie, un centre de masse à 0,244 m du sol bascule à 2,07 g, exactement ce
+   * que les pneus du kart peuvent produire — la moindre bosse le mettait sur le
+   * flanc. Baisser le centre de masse ne change ni la garde au sol ni le rendu :
+   * seuls le roulis et le transfert de charge bougent. -0,12 par défaut, comme
+   * toutes les voitures du jeu.
+   */
+  comY?: number;
+  /**
    * Plancher de la caisse **dessinée**, dans le repère du véhicule : cote du
    * point le plus bas sous le centre de masse (négative) et empreinte en X/Z.
    *
@@ -478,7 +488,7 @@ export class Vehicle {
         .setCollisionGroups(CHASSIS_UPRIGHT)
         .setMassProperties(
           spec.mass,
-          { x: 0, y: -0.12, z: 0 },
+          { x: 0, y: spec.comY ?? -0.12, z: 0 },
           {
             x: 2280 * (spec.mass / 1350),
             y: 2420 * (spec.mass / 1350),
@@ -653,9 +663,34 @@ export class Vehicle {
     const absSpeed = Math.abs(vLong);
     const bodySlip = Math.atan2(vLat, Math.max(absSpeed, 1.2));
     const countering = Math.abs(bodySlip) > 0.05 && input.steer * bodySlip > 0.05;
+    // Le braquage suit ce que les pneus peuvent encaisser, pas une décroissance
+    // au hasard. À 130 km/h l'ancienne formule donnait encore 12° de volant :
+    // à 1,02 m d'empattement cela demande 8 g, le pneu avant part au-delà de son
+    // pic et la voiture laboure au lieu de tourner — c'est le premier virage de
+    // Suzuka qui glissait. La géométrie donne l'angle exact pour une accélération
+    // latérale cible : δ = atan(empattement × aLat / v²). L'appui compte (il
+    // augmente la charge des pneus), avec 20 % de marge sous leur pic. Le
+    // contre-braquage garde toute la course, c'est ce qui rattrape une glisse.
+    const downforceEstimate =
+      0.5 * 1.225 * this.spec.downforceArea * absSpeed * absSpeed;
+    const gripLat =
+      (((this.spec.muFront + this.spec.muRear) / 2) *
+        (this.spec.mass * 9.81 + downforceEstimate)) /
+      this.spec.mass;
+    const geometricLock = Math.atan(
+      (this.spec.wheelbase * gripLat * 0.8) / Math.max(absSpeed * absSpeed, 1e-3),
+    );
+    // Le frein à main sort du régime « grip » : le pilote demande l'angle pour
+    // placer la voiture, pas la trajectoire la plus rapide. Le verrou
+    // géométrique rendait le drift impossible à déclencher (15° au lieu de
+    // 40°). On garde une course d'angle franche mais pas toute la crémaillère :
+    // à 95 km/h, 35° de volant font partir la voiture en tête-à-queue avant
+    // même que le pilote puisse rattraper.
     const lock = countering
       ? this.spec.maxSteer
-      : Math.max(0.16, this.spec.maxSteer / (1 + absSpeed * 0.052));
+      : input.handbrake
+        ? Math.min(this.spec.maxSteer, 0.3)
+        : Math.min(this.spec.maxSteer, Math.max(0.03, geometricLock));
     const target = clamp(input.steer, -1, 1) * lock;
     // A rack takes time to travel, and it is slower the faster you go. Counter-
     // steering is the exception: hands fly across the wheel to catch a slide.
@@ -738,9 +773,16 @@ export class Vehicle {
     // la roue : le kart (26:1, roue de 0,139 m) traînait 7,8 tonnes et
     // plafonnait à 17 km/h. On borne ce que le volant ajoute à 70 % de
     // l'inertie `m·r²` que la caisse oppose déjà à sa roue. Toutes les autres
-    // voitures (rapport total ≤ 15,9) restent sous ce plafond et ne changent pas.
+    // voitures (rapport total ≤ 15) restent sous ce plafond et ne changent pas.
     const reflectedRaw = ENGINE_INERTIA * totalRatio * totalRatio * (1 - drive.clutchSlip);
-    const reflectedCap = this.spec.mass * this.spec.wheelRadius * this.spec.wheelRadius * 0.7;
+    // Le plafond se mesure **par roue motrice**, pas pour l'essieu : à 0,7 m·r²
+    // chaque roue du kart traînait 1,49 kg·m² de volant, deux fois l'inertie que
+    // la caisse oppose déjà à cette roue (m·r²/2 = 0,74). Le moteur passait tout
+    // son couple à accélérer ce volant virtuel : le pneu restait à 2 % de
+    // glissement, donc à la moitié de sa force, et le kart poussait comme un
+    // 150 cm³ quel que soit le couple affiché. À 0,35 le volant ajoute au plus
+    // l'équivalent de la caisse, et le pneu atteint son pic.
+    const reflectedCap = this.spec.mass * this.spec.wheelRadius * this.spec.wheelRadius * 0.35;
     const reflected = drive.shifting ? 0 : Math.min(reflectedRaw, reflectedCap);
     // The flywheel is shared by both wheels of an axle: charging the whole
     // reflected inertia to each wheel doubled the rotating mass the car had to

@@ -699,16 +699,22 @@ export const CARS: CarDef[] = [
       // la piste et une boîte dont il sortait de 70 km/h : il garde son moteur,
       // pas ses défauts.
       mass: 220,
+      // 900 Nm : le monocylindre débridé du paddock. Au-delà, le pneu arrière
+      // sature bien avant le moteur — mesuré, 900 et 1 500 Nm donnent le même
+      // 0 à 100 km/h. C'est l'inertie du volant, pas le couple, qui bridait le
+      // kart (voir `reflectedCap` dans vehicle.ts).
       peakTorque: 900,
       peakTorqueRpm: 8000,
       redlineRpm: 13500,
       upshiftRpm: 12800,
-      // Démultiplication de pointe : 13 500 tr/min en sixième, roue de 13,9 cm,
-      // soit 136 km/h. À 7,2 le rapport tirait 117 km/h, mais le limiteur ne
-      // coupait pas en dernier : le kart montait à 190 km/h, deux fois sa
-      // vitesse de pointe, et l'appui aérodynamique écrasait la caisse sur la
-      // piste. La boîte est maintenant la vraie limite.
-      finalDrive: 6.2,
+      // Démultiplication de pointe : 13 500 tr/min en sixième, roue de 13,9 cm.
+      // À 6,2 le kart plafonnait à 136 km/h, mais il y arrivait en tirant
+      // 234 Nm seulement (le couple s'effondre à 13 500 tr/min) : il n'avait
+      // plus rien à donner sur la ligne droite de Suzuka. À 5,5 il tire 153 km/h
+      // en sixième et, surtout, il y arrive à 11 900 tr/min, où le moteur sort
+      // encore 378 Nm. La boîte reste la seule limite — 190 km/h était un bug
+      // de limiteur, pas une vitesse.
+      finalDrive: 5.5,
       dragArea: 0.95,
       // Un kart n'a pas d'aileron : 3,2 m² d'appui valaient 5,4 kN à 190 km/h,
       // deux fois et demie le poids, la suspension restait sur ses butées et le
@@ -773,6 +779,11 @@ export const CARS: CarDef[] = [
       // remplace cette cote (`Vehicle.setBodyFloor`) ; elle ne sert qu'avant le
       // chargement du modèle et aux bancs d'essai, qui n'ont pas de maillage.
       bodyFloor: { y: -0.153, halfX: 0.47, zMin: -0.945, zMax: 0.725 },
+      // Le pilote est assis au ras du sol sur un kart : le centre de masse est
+      // 5 cm plus bas que la cote commune. Sans elle, le seuil de basculement
+      // valait 2,07 g pour des pneus qui en produisent 2,05 : le kart se mettait
+      // sur le flanc dès qu'il trouvait de l'adhérence.
+      comY: -0.17,
       driveFront: 0,
       tractionControl: 0.85,
     },

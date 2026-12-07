@@ -23,6 +23,7 @@ import {
 import { GROUP_GROUND, GROUP_WORLD } from '../physics/vehicle.ts';
 import { createAsphaltTexture } from '../render/materials.ts';
 import { buildRoadMesh, buildRoadSurface, trimPhantoms, type RoadSurface } from './roadSurface.ts';
+import { smoothTrackHeights } from './trackSmooth.ts';
 
 // BASE_URL garde le modèle résolvable sous /SP95/ sur GitHub Pages ; en test
 // Node, import.meta.env n'existe pas et le chemin retombe sur la racine.
@@ -359,6 +360,100 @@ function grainTexture(grain: Grain, anisotropy: number): THREE.CanvasTexture {
  * montée du tour traverse le lissage ; les marches et les raccords de tuiles ne
  * la traversent plus.
  */
+/**
+ * Lisse le relief de la **trame roulable**, puis repose ces cotes sur les
+ * maillages d'asphalte.
+ *
+ * L'ordre compte. Le découpage des faces fantômes de `buildRoadMesh` se fait
+ * sur la géométrie brute : un raccord de tablier escarpé y est écarté. Lissée
+ * d'abord, cette rampe passait sous le seuil de pente, la face était conservée
+ * et la couture redevenait un pli de 59° en pleine ligne droite. On lisse donc
+ * la trame **après** la découpe, puis on réécrit la même cote dans les sommets
+ * du rendu : la roue et l'œil voient toujours exactement la même surface.
+ */
+function smoothRoadSurface(road: RoadSurface, meshes: THREE.Mesh[]): { moved: number; maxShift: number } {
+  const raw = road.vertices;
+  const smoothed = smoothTrackHeights(raw, road.indices);
+  let moved = 0;
+  let maxShift = 0;
+  for (let i = 0; i < raw.length; i += 3) {
+    const shift = Math.abs(smoothed[i + 1] - raw[i + 1]);
+    if (shift > maxShift) maxShift = shift;
+    if (shift > 1e-4) moved++;
+  }
+  if (moved === 0) return { moved, maxShift };
+
+  // Nœuds de la trame par X/Z (la clé de soudure de `buildRoadMesh`) : un même
+  // pilier peut porter deux tabliers, on garde celui qui est à la bonne cote.
+  const nodes = new Map<string, number[]>();
+  for (let v = 0; v < raw.length / 3; v++) {
+    const key = `${Math.round(raw[v * 3] / 0.01)}:${Math.round(raw[v * 3 + 2] / 0.01)}`;
+    const list = nodes.get(key) ?? [];
+    list.push(v);
+    nodes.set(key, list);
+  }
+
+  const point = new THREE.Vector3();
+  const local = new THREE.Vector3();
+  const inverse = new THREE.Matrix4();
+  for (const mesh of meshes) {
+    const attribute = mesh.geometry.attributes.position as THREE.BufferAttribute | undefined;
+    if (!attribute) continue;
+    mesh.updateMatrixWorld(true);
+    inverse.copy(mesh.matrixWorld).invert();
+    let touched = false;
+    for (let i = 0; i < attribute.count; i++) {
+      point.fromBufferAttribute(attribute, i).applyMatrix4(mesh.matrixWorld);
+      const key = `${Math.round(point.x / 0.01)}:${Math.round(point.z / 0.01)}`;
+      const list = nodes.get(key);
+      if (!list) continue;
+      let best = -1;
+      let bestDy = 2.01;
+      for (const v of list) {
+        const dy = Math.abs(raw[v * 3 + 1] - point.y);
+        if (dy < bestDy) {
+          bestDy = dy;
+          best = v;
+        }
+      }
+      if (best < 0 || Math.abs(smoothed[best * 3 + 1] - point.y) < 1e-4) continue;
+      local.set(point.x, smoothed[best * 3 + 1], point.z).applyMatrix4(inverse);
+      attribute.setXYZ(i, local.x, local.y, local.z);
+      touched = true;
+    }
+    if (!touched) continue;
+    attribute.needsUpdate = true;
+    mesh.geometry.computeVertexNormals();
+    mesh.geometry.computeBoundingSphere();
+    mesh.geometry.computeBoundingBox();
+  }
+
+  road.vertices.set(smoothed);
+  // La pente maximale de la trame a changé avec le lissage ; le diagnostic de
+  // piste doit lire la vraie valeur.
+  let maxGrade = 0;
+  for (let t = 0; t + 2 < road.indices.length; t += 3) {
+    const a = road.indices[t];
+    const b = road.indices[t + 1];
+    const c = road.indices[t + 2];
+    const ux = smoothed[b * 3] - smoothed[a * 3];
+    const uy = smoothed[b * 3 + 1] - smoothed[a * 3 + 1];
+    const uz = smoothed[b * 3 + 2] - smoothed[a * 3 + 2];
+    const vx = smoothed[c * 3] - smoothed[a * 3];
+    const vy = smoothed[c * 3 + 1] - smoothed[a * 3 + 1];
+    const vz = smoothed[c * 3 + 2] - smoothed[a * 3 + 2];
+    const nx = uy * vz - uz * vy;
+    const ny = uz * vx - ux * vz;
+    const nz = ux * vy - uy * vx;
+    const length = Math.hypot(nx, ny, nz);
+    if (length < 1e-9) continue;
+    const upward = Math.min(1, Math.abs(ny) / length);
+    maxGrade = Math.max(maxGrade, Math.tan(Math.acos(upward)) * 100);
+  }
+  road.maxGrade = maxGrade;
+  return { moved, maxShift };
+}
+
 /** Vrai si tous les UV du maillage tiennent dans la case [0,1] de sa texture. */
 function uvInTile(mesh: THREE.Mesh): boolean {
   const uv = mesh.geometry.attributes.uv;
@@ -506,7 +601,20 @@ export async function buildCircuit(
   // structure — barrière, poutre, tribune — et l'ajouter à la trame roulable
   // faisait d'elle la cote de référence de `phantomQuery`, donc effaçait des
   // triangles posés sur la piste.
-  const road = buildRoadMesh(asphaltMeshes.filter((mesh) => TRACK_IMAGES.test(nameOf(mesh))));
+  const trackSurface = asphaltMeshes.filter((mesh) => TRACK_IMAGES.test(nameOf(mesh)));
+  const road = buildRoadMesh(trackSurface);
+  // Le relevé range ses sommets sur une grille verticale de 18 cm : la piste
+  // monte par marches et deux triangles voisins se rencontrent à 30-60°. Une
+  // roue de 14 cm à 135 km/h est catapultée par ces plis. Le lissage vient
+  // **après** la découpe des faces fantômes (voir `smoothRoadSurface`) et
+  // repose la même cote dans le rendu : la roue lit la surface que l'on voit.
+  const smoothed = smoothRoadSurface(road, trackSurface);
+  if (smoothed.moved > 0) {
+    console.log(
+      `Piste : relief lissé sur ${smoothed.moved} nœuds ` +
+        `(${(smoothed.maxShift * 100).toFixed(0)} cm au maximum)`,
+    );
+  }
   // Plus de variante « sans enfoncement des quads de bord » : la surface brute
   // n'a pas de quads de bord. Elle sert de cote de référence pour la couronne
   // d'herbe et pour mesurer ce qui flotte au-dessus de la chaussée.
