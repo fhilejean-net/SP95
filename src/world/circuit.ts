@@ -85,14 +85,18 @@ const FADE_PASSES = Math.ceil(CIRCUIT_FADE / SAMPLE_STEP) + HOLE_PASSES;
  */
 const CELL_MARGIN = FADE_PASSES + 1;
 
-/** Textures qui portent de l'asphalte roulable. */
-const ASPHALT_IMAGES = /^(road0[1-7]|roadx|pitroad|grdr|grdrtop|groove00|skidslong)$/;
+/**
+ * Textures qui portent de l'asphalte roulable. `roadd` est la dalle de la
+ * ligne droite des stands : sans elle dans la liste, elle gardait son matériau
+ * d'origine, un aplat noir qui avalait la piste au départ de Suzuka.
+ */
+const ASPHALT_IMAGES = /^(road0[1-7]|roadx|roadd|pitroad|grdr|grdrtop|groove00|skidslong)$/;
 /**
  * Tuiles d'asphalte qui font *la piste* — celles qu'on repose en trame unique.
  * Les vibreurs (`grdr`), les bandes de gomme (`groove00`, `skidslong`) et les
  * bacs à gravier gardent leur texture : ce sont des décors, pas du revêtement.
  */
-const TRACK_IMAGES = /^(road0[1-7]|roadx|pitroad)$/;
+const TRACK_IMAGES = /^(road0[1-7]|roadx|roadd|pitroad)$/;
 /**
  * Une répétition d'asphalte tous les 10 m. Le grain du carreau se réduit en gris
  * uni à distance ; plus la trame est large, moins l'œil peut compter les
@@ -113,7 +117,7 @@ const RETILE_METRES = 4;
 /** Bac à gravier et terre : ça freine, ça ne tient pas. */
 const LOOSE_IMAGES = /^(rf_sand01|rf_sand02|sand|gravel|rmbl)/;
 /** Tout ce qui porte le sol du modèle (herbe, eau, sable, asphalte). */
-const GROUND_IMAGES = /^(grass|green|sand|rf_|water|rmbl|road0[1-7]|roadx|pitroad|grdr|groove|skid)/;
+const GROUND_IMAGES = /^(grass|green|sand|rf_|water|rmbl|road0[1-7]|roadx|roadd|pitroad|grdr|groove|skid)/;
 /**
  * Décors posés à plat par-dessus le dallage photo : la gomme de la trajectoire
  * (`groove00`, `skidslong`) et les traces de pneus (`tyres_add`). Ils étaient
@@ -122,6 +126,13 @@ const GROUND_IMAGES = /^(grass|green|sand|rf_|water|rmbl|road0[1-7]|roadx|pitroa
  * faisait buter les roues dessus. La piste uniforme les remplace : masqués.
  */
 const OVERLAY_IMAGES = /^(groove00|skidslong|tyres_add)/;
+/**
+ * Le maillage `suzuka_2001_groove` porte la gomme et la trajectoire : ses
+ * matériaux (`skidmark2`, `skidmark`, `groove`) n'ont **aucune image**. La règle
+ * par image ne les voyait donc pas, et ce voile noir restait posé sur la piste,
+ * cachant l'asphalte refait. On les masque aussi par nom de matériau.
+ */
+const OVERLAY_MATERIALS = /^(groove|skidmark)/i;
 /**
  * Primitives que le fichier habille d'une texture de panneau stop ou laisse
  * sans la moindre image et qui se lisent comme des blocs défectueux posés au
@@ -132,6 +143,10 @@ const OVERLAY_IMAGES = /^(groove00|skidslong|tyres_add)/;
 const HIDDEN_PRIMITIVES = new Set([
   'towerdisplay2',
   ...Array.from({ length: 11 }, (_, index) => `BOX${String(index + 1).padStart(2, '0')}`),
+  // Bande noire à plat sur la voie des stands. Le relevé au pixel a montré que
+  // c'est `line4`, posé 7 cm au-dessus de l'asphalte, qui la dessine ; les
+  // repères blancs du quadrillage (`grid`) restent donc dessinés.
+  'line4',
 ]);
 
 /** Groupes de collision du terrain : les pneus mordent, la coque ignore. */
@@ -279,6 +294,20 @@ interface ModelJson {
   images: { name?: string }[];
 }
 
+/**
+ * Le relevé de Suzuka est un modèle double-face quantifié dont les tuiles de
+ * route n'ont pas de normales exploitables : celles du fichier sont nulles ou
+ * tournées vers le sol. L'asphalte uniforme ne recevait alors ni soleil ni ciel
+ * et sortait noir. Une tuile de piste est horizontale : on force une normale
+ * verticale, que le grain de la texture et le bump viennent ensuite détailler.
+ */
+function flattenTrackNormals(mesh: THREE.Mesh): void {
+  const normals = mesh.geometry.attributes.normal;
+  if (!normals) return;
+  for (let i = 0; i < normals.count; i++) normals.setXYZ(i, 0, 1, 0);
+  normals.needsUpdate = true;
+}
+
 /** Nom de la texture de base color de chaque matériau, par nom glTF. */
 function imageNames(json: ModelJson): Map<string, string> {
   const out = new Map<string, string>();
@@ -421,7 +450,11 @@ export async function buildCircuit(
     const materialName =
       (Array.isArray(mesh.material) ? mesh.material[0] : mesh.material)?.name ?? '';
     const image = nameOf(mesh);
-    if (OVERLAY_IMAGES.test(image) || HIDDEN_PRIMITIVES.has(materialName)) {
+    if (
+      OVERLAY_IMAGES.test(image) ||
+      OVERLAY_MATERIALS.test(materialName) ||
+      HIDDEN_PRIMITIVES.has(materialName)
+    ) {
       mesh.visible = false;
       overlayMeshes.push(mesh);
       if (HIDDEN_PRIMITIVES.has(materialName)) hiddenPrimitives.push(materialName);
@@ -1186,8 +1219,17 @@ export async function buildCircuit(
   asphaltMap.anisotropy = options.anisotropy;
   const trackMaterial = new THREE.MeshStandardMaterial({
     map: asphaltMap,
-    roughness: 0.93,
+    // Le grain de la couleur se voyait à peine à hauteur de pare-chocs. Le
+    // même carreau sert de bosse : la lumière rase des fins d'après-midi
+    // révèle l'asphalte au lieu d'un aplat noir.
+    bumpMap: asphaltMap,
+    bumpScale: 0.02,
+    roughness: 0.91,
     metalness: 0,
+    // Le relevé de Suzuka est double face et plusieurs tuiles de route ont
+    // leur sens de triangle retourné. En simple face, la piste disparaissait
+    // purement et simplement : on voyait le dessous noir du décor à travers.
+    side: THREE.DoubleSide,
   });
   let trackQuads = 0;
   /** Maillages qui portent réellement la piste (et non les vibreurs). */
@@ -1204,6 +1246,7 @@ export async function buildCircuit(
       uv.setXY(i, u, v);
     }
     uv.needsUpdate = true;
+    flattenTrackNormals(mesh);
     mesh.material = trackMaterial;
     trackQuads++;
   }

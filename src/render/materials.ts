@@ -19,17 +19,19 @@ function seededRandom(seed: number): () => number {
 export function createAsphaltTexture(): THREE.CanvasTexture {
   const { canvas, ctx } = makeCanvas(256, 256);
   const rand = seededRandom(7);
-  ctx.fillStyle = '#3a3b41';
+  // L'asphalte était si sombre qu'en ombre il tombait au noir pur et que le
+  // grain disparaissait. Un gris moyen garde la route lisible sans la blanchir.
+  ctx.fillStyle = '#6b6c73';
   ctx.fillRect(0, 0, 256, 256);
   // Taches larges, dessinées aussi sur les copies qui débordent du carreau :
   // sans ça une tache coupée au bord laissait une ligne nette à chaque
   // raccord d'asphalte, tous les `TRACK_TILE` mètres de piste.
   for (let i = 0; i < 320; i++) {
-    const g = 46 + Math.floor(rand() * 26);
-    ctx.fillStyle = `rgba(${g},${g},${g + 4},${0.18 + rand() * 0.3})`;
+    const g = 74 + Math.floor(rand() * 68);
+    ctx.fillStyle = `rgba(${g},${g},${g + 4},${0.22 + rand() * 0.33})`;
     const x = rand() * 256;
     const y = rand() * 256;
-    const rx = 7 + rand() * 24;
+    const rx = 5 + rand() * 17;
     const ry = rx * (0.55 + rand() * 0.7);
     const angle = rand() * Math.PI;
     for (const dx of [-256, 0, 256]) {
@@ -46,10 +48,29 @@ export function createAsphaltTexture(): THREE.CanvasTexture {
   // « rustines » en courbes de Bézier ressortaient en zigzag répété le long de la
   // route — la texture cassée posée sur l'asphalte que voyait le joueur.
   for (let i = 0; i < 5200; i++) {
-    const g = 44 + Math.floor(rand() * 24);
-    ctx.fillStyle = `rgba(${g},${g},${g + 4},${0.14 + rand() * 0.22})`;
-    const s = 1.3 + rand() * 2.2;
+    const g = 64 + Math.floor(rand() * 78);
+    ctx.fillStyle = `rgba(${g},${g},${g + 4},${0.28 + rand() * 0.34})`;
+    const s = 1.2 + rand() * 1.6;
     ctx.fillRect(rand() * 256, rand() * 256, s, s);
+  }
+  // Agrégats clairs et sombres : à hauteur de jeu, le grain seul se moyennait
+  // en un gris lisse. Ces cailloux donnent l'échelle et le contraste du bitume.
+  for (let i = 0; i < 500; i++) {
+    const light = rand() < 0.5;
+    const g = light ? 118 + Math.floor(rand() * 32) : 58 + Math.floor(rand() * 26);
+    ctx.fillStyle = `rgba(${g},${g},${g + 3},${0.3 + rand() * 0.25})`;
+    const s = 1.2 + rand() * 1.2;
+    ctx.beginPath();
+    ctx.ellipse(
+      rand() * 256,
+      rand() * 256,
+      s,
+      s * (0.6 + rand() * 0.6),
+      rand() * Math.PI,
+      0,
+      Math.PI * 2,
+    );
+    ctx.fill();
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
