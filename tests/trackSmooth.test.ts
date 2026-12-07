@@ -12,24 +12,12 @@ import { smoothTrackHeights } from '../src/world/trackSmooth.ts';
  */
 
 /** Grille `nx × nz` de pas `step`, avec une cote par nœud. */
-function grid(
-  nx: number,
-  nz: number,
-  step: number,
-  height: (x: number, z: number) => number,
-): { positions: Float32Array; indices: Uint32Array } {
+function grid(nx: number, nz: number, step: number, height: (x: number, z: number) => number): Float32Array {
   const positions: number[] = [];
   for (let iz = 0; iz < nz; iz++) {
     for (let ix = 0; ix < nx; ix++) positions.push(ix * step, height(ix * step, iz * step), iz * step);
   }
-  const indices: number[] = [];
-  for (let iz = 0; iz < nz - 1; iz++) {
-    for (let ix = 0; ix < nx - 1; ix++) {
-      const a = iz * nx + ix;
-      indices.push(a, a + nx, a + 1, a + 1, a + nx, a + nx + 1);
-    }
-  }
-  return { positions: new Float32Array(positions), indices: new Uint32Array(indices) };
+  return new Float32Array(positions);
 }
 
 test('le lissage ramène les marches de 18 cm à une pente continue', () => {
@@ -40,7 +28,7 @@ test('le lissage ramène les marches de 18 cm à une pente continue', () => {
   // courbure, elle, est ce que la suspension encaisse : une marche de 18 cm sur
   // 1 m vaut une secousse, une rampe lisse vaut zéro.
   const nx = 81;
-  const { positions, indices } = grid(nx, 5, 1, (x) => 0.18 * Math.round(x / 2));
+  const positions = grid(nx, 5, 1, (x) => 0.18 * Math.round(x / 2));
   const curvature = (values: Float32Array): number => {
     let worst = 0;
     for (let x = 3; x <= nx - 4; x++) {
@@ -55,7 +43,7 @@ test('le lissage ramène les marches de 18 cm à une pente continue', () => {
   const before = curvature(positions);
   assert.ok(before > 0.15, `la grille de départ doit être en escalier (${(before * 100).toFixed(0)} cm)`);
 
-  const smoothed = smoothTrackHeights(positions, indices, { radius: 8, passes: 2 });
+  const smoothed = smoothTrackHeights(positions, { radius: 8, passes: 2 });
   const after = curvature(smoothed);
   assert.ok(
     after < 0.03,
@@ -73,8 +61,8 @@ test('le lissage ramène les marches de 18 cm à une pente continue', () => {
 
 test('le lissage laisse une pente régulière intacte', () => {
   const nx = 41;
-  const { positions, indices } = grid(nx, 7, 2, (x) => 0.05 * x);
-  const smoothed = smoothTrackHeights(positions, indices, { radius: 8, passes: 2 });
+  const positions = grid(nx, 7, 2, (x) => 0.05 * x);
+  const smoothed = smoothTrackHeights(positions, { radius: 8, passes: 2 });
   let worst = 0;
   for (let v = 0; v < smoothed.length / 3; v++) {
     const x = positions[v * 3];
@@ -87,13 +75,8 @@ test('deux tabliers superposés ne se mélangent pas', () => {
   // Deux plaques au même X/Z, à 6 m l'une de l'autre : le pont de Suzuka.
   const lower = grid(11, 11, 2, () => 0);
   const upper = grid(11, 11, 2, () => 6);
-  const positions = new Float32Array([...lower.positions, ...upper.positions]);
-  const shift = lower.positions.length / 3;
-  const indices = new Uint32Array([
-    ...lower.indices,
-    ...Array.from(upper.indices, (value) => value + shift),
-  ]);
-  const smoothed = smoothTrackHeights(positions, indices, { radius: 8, passes: 2 });
+  const positions = new Float32Array([...lower, ...upper]);
+  const smoothed = smoothTrackHeights(positions, { radius: 8, passes: 2 });
   for (let v = 0; v < smoothed.length / 3; v++) {
     assert.ok(
       Math.abs(smoothed[v * 3 + 1] - positions[v * 3 + 1]) < 0.001,
@@ -104,13 +87,31 @@ test('deux tabliers superposés ne se mélangent pas', () => {
 
 test('aucun sommet ne bouge de plus que le déplacement maximal', () => {
   const nx = 31;
-  const { positions, indices } = grid(nx, 7, 2, (x, z) => 0.18 * Math.round(x / 3) + 0.4 * Math.sin(z));
+  const positions = grid(nx, 7, 2, (x, z) => 0.18 * Math.round(x / 3) + 0.4 * Math.sin(z));
   const limit = 0.06;
-  const smoothed = smoothTrackHeights(positions, indices, { radius: 12, passes: 3, maxShift: limit });
+  const smoothed = smoothTrackHeights(positions, { radius: 12, passes: 3, maxShift: limit });
   for (let v = 0; v < smoothed.length / 3; v++) {
     assert.ok(
       Math.abs(smoothed[v * 3 + 1] - positions[v * 3 + 1]) <= limit + 1e-6,
       'le lissage a dépassé son déplacement maximal',
     );
   }
+});
+
+test('le bord de l’asphalte ne bouge presque pas', () => {
+  // Une plaque de 9 m de large : le rang de bord n'a de voisins que d'un côté.
+  // Il doit rester quasi en place, sinon une marche s'ouvre entre l'asphalte et
+  // l'herbe, qui n'est pas re-stampée.
+  const nx = 31;
+  const nz = 7;
+  const positions = grid(nx, nz, 1, (x) => 0.18 * Math.round(x / 2));
+  const smoothed = smoothTrackHeights(positions, { radius: 8, passes: 2 });
+  let worst = 0;
+  for (let z = 0; z < nz; z++) {
+    for (const x of [0, nx - 1]) {
+      const i = (z * nx + x) * 3 + 1;
+      worst = Math.max(worst, Math.abs(smoothed[i] - positions[i]));
+    }
+  }
+  assert.ok(worst <= 0.051, `le bord a glissé de ${(worst * 100).toFixed(1)} cm`);
 });

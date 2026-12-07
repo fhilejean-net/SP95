@@ -63,7 +63,7 @@ const COLLAR_MAX_GAP = 0.5;
  * le rayon ne doit pas la lire comme un sol — sur les 2 995 triangles
  * d'asphalte, 118 sont dans ce cas et faisaient sauter la caisse.
  */
-const MIN_UPWARD = 0.8;
+export const MIN_UPWARD = 0.8;
 
 export interface RoadSurface {
   vertices: Float32Array;

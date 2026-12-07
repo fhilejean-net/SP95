@@ -28,6 +28,12 @@ export interface TrackSmoothOptions {
   /** Déplacement maximal d'un sommet, en mètres. */
   maxShift?: number;
   /**
+   * Déplacement maximal d'un sommet de **bord** (asphalte face à l'herbe), en
+   * mètres. Le bord n'est pas re-stampé sur l'herbe et les vibreurs : au-delà de
+   * quelques centimètres, il s'ouvre une marche visible sur le côté de la piste.
+   */
+  edgeShift?: number;
+  /**
    * Écart vertical au-delà duquel deux sommets au même X/Z appartiennent à deux
    * tabliers (un pont au-dessus de la piste) : ils ne se mélangent jamais.
    */
@@ -41,6 +47,7 @@ const DEFAULTS: Required<TrackSmoothOptions> = {
   passes: 2,
   blend: 0.9,
   maxShift: 0.15,
+  edgeShift: 0.05,
   deckGap: 2,
   weld: 0.05,
 };
@@ -50,7 +57,6 @@ interface Node {
   y: number;
   z: number;
   originalY: number;
-  boundary: boolean;
 }
 
 /**
@@ -58,10 +64,13 @@ interface Node {
  * (x, y, z). Les tableaux sont en coordonnées **monde** : le maillage entier de
  * la piste doit être traité d'un seul coup, sinon deux tuiles voisines se
  * lissent séparément et la couture reste une marche.
+ *
+ * Aucun indice n'est nécessaire : le voisinage se lit dans l'espace. Le relevé
+ * est un patchwork de triangles qui ne partagent pas leurs arêtes aux coutures,
+ * donc la topologie ne dit rien de fiable sur ce qui est un bord.
  */
 export function smoothTrackHeights(
   positions: Float32Array,
-  indices: Uint32Array,
   options: TrackSmoothOptions = {},
 ): Float32Array {
   const opts = { ...DEFAULTS, ...options };
@@ -92,33 +101,14 @@ export function smoothTrackHeights(
     }
     if (id < 0) {
       id = nodes.length;
-      nodes.push({ x, y, z, originalY: y, boundary: false });
+      nodes.push({ x, y, z, originalY: y });
       list.push(id);
       byPlace.set(key, list);
     }
     nodeOf[v] = id;
   }
 
-  // 2. Bords : une arête d'un seul triangle. Les sommets de bord ne bougent
-  //    qu'à moitié, pour ne pas ouvrir de fente entre l'asphalte et l'herbe.
-  const edgeCount = new Map<string, number>();
-  for (let t = 0; t + 2 < indices.length; t += 3) {
-    for (let k = 0; k < 3; k++) {
-      const a = nodeOf[indices[t + k]];
-      const b = nodeOf[indices[t + ((k + 1) % 3)]];
-      if (a === b) continue;
-      const key = a < b ? `${a}:${b}` : `${b}:${a}`;
-      edgeCount.set(key, (edgeCount.get(key) ?? 0) + 1);
-    }
-  }
-  for (const [key, used] of edgeCount) {
-    if (used !== 1) continue;
-    const [a, b] = key.split(':').map(Number);
-    nodes[a].boundary = true;
-    nodes[b].boundary = true;
-  }
-
-  // 3. Voisinage : une case de la taille du rayon suffit, trois par trois.
+  // 2. Voisinage : une case de la taille du rayon suffit, trois par trois.
   const radius = Math.max(1, opts.radius);
   const grid = new Map<string, number[]>();
   nodes.forEach((node, id) => {
@@ -144,6 +134,8 @@ export function smoothTrackHeights(
       let sy = 0;
       let sxy = 0;
       let szy = 0;
+      // Angles des voisins : un sommet de bord n'a de voisins que d'un côté.
+      const bearings: number[] = [];
       for (let dz = -1; dz <= 1; dz++) {
         for (let dx = -1; dx <= 1; dx++) {
           const list = grid.get(`${cx + dx}:${cz + dz}`);
@@ -156,6 +148,7 @@ export function smoothTrackHeights(
             const oz = q.z - node.z;
             if (ox * ox + oz * oz > radius * radius) continue;
             n++;
+            bearings.push(Math.atan2(oz, ox));
             sx += ox;
             sz += oz;
             sxx += ox * ox;
@@ -168,6 +161,20 @@ export function smoothTrackHeights(
         }
       }
       if (n < 4) continue;
+      // Un trou angulaire de plus de ~176° signifie que tous les voisins sont
+      // d'un même côté : le sommet est sur le bord de l'asphalte. La géométrie
+      // de la trame est un patchwork de triangles qui ne partagent pas leurs
+      // arêtes, donc le test topologique classique (arête d'un seul triangle)
+      // déclarait 93 % des sommets « bords » et ne protégeait rien.
+      let openEdge = false;
+      if (n >= 4) {
+        bearings.sort((p, q) => p - q);
+        let widest = bearings[0] + Math.PI * 2 - bearings[n - 1];
+        for (let i = 1; i < n; i++) {
+          widest = Math.max(widest, bearings[i] - bearings[i - 1]);
+        }
+        openEdge = widest > Math.PI * 0.98;
+      }
       // y = a + b·x + c·z, par les moindres carrés (Cramer 3×3).
       const det = (m: number[]): number =>
         m[0] * (m[4] * m[8] - m[5] * m[7]) -
@@ -182,11 +189,12 @@ export function smoothTrackHeights(
         return det(m);
       };
       const plane = column(0, [sy, sxy, szy]) / d;
-      const weight = opts.blend * (node.boundary ? 0.5 : 1);
+      const weight = opts.blend * (openEdge ? 0.5 : 1);
+      const limit = openEdge ? opts.edgeShift : opts.maxShift;
       const wanted = heights[id] + (plane - heights[id]) * weight;
       next[id] = Math.max(
-        node.originalY - opts.maxShift,
-        Math.min(node.originalY + opts.maxShift, wanted),
+        node.originalY - limit,
+        Math.min(node.originalY + limit, wanted),
       );
     }
     for (let id = 0; id < nodes.length; id++) nodes[id].y = next[id];

@@ -690,7 +690,11 @@ export class Vehicle {
       ? this.spec.maxSteer
       : input.handbrake
         ? Math.min(this.spec.maxSteer, 0.3)
-        : Math.min(this.spec.maxSteer, Math.max(0.03, geometricLock));
+        : // Plancher à 0,006 rad : il ne reprend la main qu'au-delà de ~230 km/h.
+          // À 0,03 il bridait dès 105 km/h et forçait 1,7° de volant à 130 : le
+          // pneu avant arrivait à 98 % de son pic, exactement la glisse que la
+          // loi géométrique devait supprimer.
+          Math.min(this.spec.maxSteer, Math.max(0.006, geometricLock));
     const target = clamp(input.steer, -1, 1) * lock;
     // A rack takes time to travel, and it is slower the faster you go. Counter-
     // steering is the exception: hands fly across the wheel to catch a slide.

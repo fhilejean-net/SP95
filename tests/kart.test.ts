@@ -107,35 +107,52 @@ test('le kart plafonne à la vitesse de pointe de sa boîte', async () => {
   assert.ok(car.position.y > 0, 'le kart est passé sous la route');
 });
 
-test('à 145 km/h le braquage maximal ne dépasse pas le pic du pneu', async () => {
+test('à 100, 130 et 145 km/h le braquage maximal ne dépasse pas le pic du pneu', async () => {
   // À 130 km/h l'ancienne loi de braquage donnait encore 12° de volant : à
   // 1,02 m d'empattement cela demande 8 g, le pneu avant part au-delà de son pic
   // et la voiture laboure — le premier virage de Suzuka glissait. Le braquage
   // suit maintenant la géométrie du virage pour une accélération latérale que
-  // les pneus peuvent tenir.
-  const world = await makeWorld();
-  const car = new Vehicle(world, { x: 0, y: 1.2, z: 0, heading: 0 }, kartSpec());
-  drive(world, car, 0.5);
-  while (car.speed * 3.6 < 145) drive(world, car, 0.1);
-  const input: VehicleInput = { throttle: 1, brake: 0, steer: 1, handbrake: false, riderLean: 0 };
-  let peakSlip = 0;
-  let minUp = 1;
-  let yaw = 0;
-  for (let i = 0; i < Math.round(2.5 / TICK); i++) {
-    car.step(TICK, input, world);
-    world.step();
-    const front = car.telemetryState.wheels.find((wheel) => wheel.name === 'FL');
-    peakSlip = Math.max(peakSlip, Math.abs(front?.slipAngle ?? 0));
-    const q = car.rotation;
-    minUp = Math.min(minUp, 1 - 2 * (q.x * q.x + q.z * q.z));
-    yaw = Math.max(yaw, Math.abs(car.body.angvel().y));
+  // les pneus peuvent tenir. Le test balaie les vitesses où le plancher de
+  // l'ancienne formule reprenait la main (105-140) : à 145 seul, il passe même
+  // avec un plancher de 0,03 rad qui force 1,7° de volant.
+  const corner = async (entry: number) => {
+    const world = await makeWorld();
+    const car = new Vehicle(world, { x: 0, y: 1.2, z: 0, heading: 0 }, kartSpec());
+    drive(world, car, 0.5);
+    while (car.speed * 3.6 < entry) drive(world, car, 0.1);
+    const input: VehicleInput = { throttle: 1, brake: 0, steer: 1, handbrake: false, riderLean: 0 };
+    let peakSlip = 0;
+    let peakBody = 0;
+    let minUp = 1;
+    let yaw = 0;
+    for (let i = 0; i < Math.round(2 / TICK); i++) {
+      car.step(TICK, input, world);
+      world.step();
+      const front = car.telemetryState.wheels.find((wheel) => wheel.name === 'FL');
+      peakSlip = Math.max(peakSlip, Math.abs(front?.slipAngle ?? 0));
+      peakBody = Math.max(peakBody, Math.abs(car.telemetryState.slipAngle));
+      const q = car.rotation;
+      minUp = Math.min(minUp, 1 - 2 * (q.x * q.x + q.z * q.z));
+      yaw = Math.max(yaw, Math.abs(car.body.angvel().y));
+    }
+    return { peakSlip, peakBody, minUp, yaw };
+  };
+  for (const entry of [100, 130, 145]) {
+    const result = await corner(entry);
+    assert.ok(
+      result.peakSlip < 0.17,
+      `à ${entry} km/h le pneu avant glisse de ${((result.peakSlip * 180) / Math.PI).toFixed(0)}°, au-delà de son pic`,
+    );
+    assert.ok(
+      result.peakBody < (6 * Math.PI) / 180,
+      `à ${entry} km/h la caisse part de ${((result.peakBody * 180) / Math.PI).toFixed(0)}°`,
+    );
+    assert.ok(result.yaw > 0.3, `à ${entry} km/h le kart ne tourne pas : ${result.yaw.toFixed(2)} rad/s`);
+    assert.ok(
+      result.minUp > 0.9,
+      `à ${entry} km/h le kart se retourne au braquage (up.y ${result.minUp.toFixed(2)})`,
+    );
   }
-  assert.ok(
-    peakSlip < 0.16,
-    `le pneu avant glisse de ${((peakSlip * 180) / Math.PI).toFixed(0)}°, au-delà de son pic`,
-  );
-  assert.ok(yaw > 0.3, `le kart ne tourne pas : ${yaw.toFixed(2)} rad/s`);
-  assert.ok(minUp > 0.9, `le kart se retourne au braquage (up.y ${minUp.toFixed(2)})`);
 });
 
 

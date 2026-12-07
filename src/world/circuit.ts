@@ -22,7 +22,13 @@ import {
 } from './layout.ts';
 import { GROUP_GROUND, GROUP_WORLD } from '../physics/vehicle.ts';
 import { createAsphaltTexture } from '../render/materials.ts';
-import { buildRoadMesh, buildRoadSurface, trimPhantoms, type RoadSurface } from './roadSurface.ts';
+import {
+  MIN_UPWARD,
+  buildRoadMesh,
+  buildRoadSurface,
+  trimPhantoms,
+  type RoadSurface,
+} from './roadSurface.ts';
 import { smoothTrackHeights } from './trackSmooth.ts';
 
 // BASE_URL garde le modèle résolvable sous /SP95/ sur GitHub Pages ; en test
@@ -373,7 +379,7 @@ function grainTexture(grain: Grain, anisotropy: number): THREE.CanvasTexture {
  */
 function smoothRoadSurface(road: RoadSurface, meshes: THREE.Mesh[]): { moved: number; maxShift: number } {
   const raw = road.vertices;
-  const smoothed = smoothTrackHeights(raw, road.indices);
+  const smoothed = smoothTrackHeights(raw);
   let moved = 0;
   let maxShift = 0;
   for (let i = 0; i < raw.length; i += 3) {
@@ -404,16 +410,25 @@ function smoothRoadSurface(road: RoadSurface, meshes: THREE.Mesh[]): { moved: nu
     let touched = false;
     for (let i = 0; i < attribute.count; i++) {
       point.fromBufferAttribute(attribute, i).applyMatrix4(mesh.matrixWorld);
-      const key = `${Math.round(point.x / 0.01)}:${Math.round(point.z / 0.01)}`;
-      const list = nodes.get(key);
-      if (!list) continue;
+      // La clé exacte peut manquer d'un centimètre (arrondi du maillage face à
+      // celui de la soudure) : on regarde les huit cases autour avant de laisser
+      // le sommet brut. Deux sommets de Suzuka tombaient dans ce trou, sur la
+      // couture de la ligne droite.
       let best = -1;
       let bestDy = 2.01;
-      for (const v of list) {
-        const dy = Math.abs(raw[v * 3 + 1] - point.y);
-        if (dy < bestDy) {
-          bestDy = dy;
-          best = v;
+      for (let dz = -1; dz <= 1; dz++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const list = nodes.get(
+            `${Math.round(point.x / 0.01) + dx}:${Math.round(point.z / 0.01) + dz}`,
+          );
+          if (!list) continue;
+          for (const v of list) {
+            const dy = Math.abs(raw[v * 3 + 1] - point.y);
+            if (dy < bestDy) {
+              bestDy = dy;
+              best = v;
+            }
+          }
         }
       }
       if (best < 0 || Math.abs(smoothed[best * 3 + 1] - point.y) < 1e-4) continue;
@@ -429,8 +444,11 @@ function smoothRoadSurface(road: RoadSurface, meshes: THREE.Mesh[]): { moved: nu
   }
 
   road.vertices.set(smoothed);
-  // La pente maximale de la trame a changé avec le lissage ; le diagnostic de
-  // piste doit lire la vraie valeur.
+  // Le lissage peut incliner une face au-delà du seuil de roulabilité (le
+  // ruban de 20 cm qui couvre la couture de la ligne droite passait de 59° à
+  // 79°). Ces faces ne sont pas de la route : on les retire de la trame, comme
+  // `buildRoadMesh` le fait à la construction, et on recalcule la pente max.
+  const kept: number[] = [];
   let maxGrade = 0;
   for (let t = 0; t + 2 < road.indices.length; t += 3) {
     const a = road.indices[t];
@@ -447,9 +465,16 @@ function smoothRoadSurface(road: RoadSurface, meshes: THREE.Mesh[]): { moved: nu
     const nz = ux * vy - uy * vx;
     const length = Math.hypot(nx, ny, nz);
     if (length < 1e-9) continue;
-    const upward = Math.min(1, Math.abs(ny) / length);
-    maxGrade = Math.max(maxGrade, Math.tan(Math.acos(upward)) * 100);
+    const upward = Math.abs(ny) / length;
+    if (upward < MIN_UPWARD) continue;
+    maxGrade = Math.max(maxGrade, Math.tan(Math.acos(Math.min(1, upward))) * 100);
+    // Une face du modèle peut être authorée à l'envers : la roue lirait une
+    // normale vers le bas et la suspension pousserait dans le sol.
+    if (ny < 0) kept.push(a, c, b);
+    else kept.push(a, b, c);
   }
+  road.indices = new Uint32Array(kept);
+  road.triangles = kept.length / 3;
   road.maxGrade = maxGrade;
   return { moved, maxShift };
 }
