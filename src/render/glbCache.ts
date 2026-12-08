@@ -125,10 +125,11 @@ export function prefetchGlb(url: string): void {
 /**
  * Lit un GLB déjà commandé (ou le commande) et rend le graphe prêt à l'emploi.
  *
- * Le tampon est relâché après lecture : les géométries du graphe en gardent une
- * copie, et retenir cinquante mégaoctets pour la session coûterait la mémoire
- * d'un téléphone. `path` reste le dossier du fichier, pour les rares GLB qui
- * référencent une texture à côté d'eux.
+ * L'entrée est relâchée après lecture : le graphe garde des vues sur le tampon
+ * parsé, donc l'octet n'est pas recopié, mais la table ne retient pas non plus
+ * un fichier dont plus personne n'a besoin — et une carte qui revient sur le
+ * même modèle le relit depuis le cache HTTP. `path` reste le dossier du
+ * fichier, pour les rares GLB qui référencent une texture à côté d'eux.
  */
 export async function loadGlb(loader: GLTFLoader, url: string): Promise<GLTF> {
   const buffer = await preloadGlb(url);

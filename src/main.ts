@@ -182,16 +182,22 @@ function setLoading(progress: number, text: string): Promise<void> {
  * Sous la barre : ce qui est déjà arrivé, et depuis combien de temps.
  *
  * Un écran de chargement immobile pendant vingt secondes se lit comme une
- * panne. Les mégaoctets reçus et le chrono disent le contraire, et ils avancent
- * même quand un calcul long bloque le fil principal — la barre, elle, ne bouge
- * que lorsque le chargement veut bien rendre la main.
+ * panne. Les mégaoctets reçus et le chrono disent le contraire, entre deux
+ * étapes : une étape qui calcule bloque le fil principal, donc le compteur
+ * s'arrête avec elle. Le chrono, lui, ne recule pas — il prouve que du temps
+ * passe même quand l'image ne bouge plus.
  */
 const loadingStarted = performance.now();
 let loadingDetailText = '';
 function refreshLoadingDetail(): void {
   const download = downloadSnapshot();
   const seconds = Math.max(0, Math.round((performance.now() - loadingStarted) / 1000));
-  const megabytes = (bytes: number): string => `${Math.round(bytes / 1e6)} Mo`;
+  // Sous 10 Mo la décimale est la seule chose qui bouge : arrondir à l'unité
+  // laissait « Modèles 0 Mo » affiché pendant tout le début du téléchargement.
+  const megabytes = (bytes: number): string => {
+    const value = bytes / 1e6;
+    return `${value >= 10 ? Math.round(value) : value.toFixed(1)} Mo`;
+  };
   const parts: string[] = [];
   if (download.files > 0) {
     parts.push(
@@ -208,6 +214,13 @@ function refreshLoadingDetail(): void {
 }
 watchDownloads(refreshLoadingDetail);
 const loadingTicker = window.setInterval(refreshLoadingDetail, 1000);
+
+/** Efface l'écran de chargement, une fois la première image prête. */
+function finishLoading(): void {
+  window.clearInterval(loadingTicker);
+  loading.classList.add('done');
+  window.setTimeout(() => loading.classList.add('hidden'), 500);
+}
 
 function makeRenderer(lowFx: boolean): THREE.WebGLRenderer {
   const renderer = new THREE.WebGLRenderer({
@@ -309,9 +322,7 @@ async function boot() {
     menuBest.textContent = 'Choisis une destination — la carte ne se charge qu’au clic.';
     await setLoading(1, 'Prêt');
     await new Promise((resolve) => setTimeout(resolve, 120));
-    window.clearInterval(loadingTicker);
-    loading.classList.add('done');
-    window.setTimeout(() => loading.classList.add('hidden'), 500);
+    finishLoading();
     menu.classList.remove('hidden');
     wireMenuOnly();
     window.addEventListener('resize', () => {
@@ -2219,34 +2230,36 @@ async function boot() {
   setCarPose(startPose.x, startPose.z, startPose.heading);
   if (TRACK_MAP) applyTrackMenu();
   if (MOUNTAIN_MAP) applyMapMenu();
-  // Les shaders et les textures ne montent sur le GPU qu'au premier vrai rendu.
-  // Sans cette étape le navigateur le fait après le « Prêt », barre déjà pleine,
-  // et l'écran reste figé une à deux secondes sans que rien ne bouge : c'est
-  // exactement ce qui donne l'impression que le jeu a planté. Le temps est le
-  // même, mais il est annoncé et il tombe juste avant la fin.
+  // L'atelier des stands télécharge depuis le début, mais sa fusion (4,4 M de
+  // triangles) bloque le fil principal tout le temps qu'elle dure. Elle se fait
+  // donc ici, avec son nom sur la barre : attendue après le « Prêt », elle
+  // laissait la barre pleine et l'image immobile plusieurs secondes, ce qui se
+  // lit exactement comme un jeu planté.
+  if (propsPromise) {
+    await setLoading(0.95, 'Atelier des stands…');
+    try {
+      const props = await propsPromise;
+      console.log(
+        `Stands SP95 : ${props.models} modèles, ${props.meshes} maillages, ` +
+          `${props.triangles} triangles, ${props.colliders} collisions ` +
+          `en ${Math.round(props.loadMs)} ms`,
+      );
+    } catch (error) {
+      console.warn('Atelier des stands indisponible', error);
+    }
+  }
+  // Les shaders et les textures ne montent sur le GPU qu'au premier vrai rendu :
+  // `compile` prépare les programmes, `render` téléverse les images et dessine
+  // une première fois. Faits après le « Prêt », ils laissaient la barre pleine
+  // et l'image immobile plusieurs secondes. Le temps est le même, il est juste
+  // annoncé, et l'écran s'efface sur une image déjà dessinée.
   await setLoading(0.97, 'Compilation des shaders…');
   renderer.compile(scene, camera);
+  renderer.render(scene, camera);
   await setLoading(1, 'Prêt');
   await new Promise((resolve) => setTimeout(resolve, 220));
-  window.clearInterval(loadingTicker);
-  loading.classList.add('done');
-  window.setTimeout(() => loading.classList.add('hidden'), 500);
+  finishLoading();
   menu.classList.remove('hidden');
-
-  // L'atelier finit d'arriver *après* le menu : la partie ne doit pas attendre
-  // 3,6 Mo de modèles. Les boxes se meublent une seconde plus tard, collisions
-  // comprises, et personne ne roule encore dedans à ce moment-là.
-  if (propsPromise) {
-    void propsPromise
-      .then((props) => {
-        console.log(
-          `Stands SP95 : ${props.models} modèles, ${props.meshes} maillages, ` +
-            `${props.triangles} triangles, ${props.colliders} collisions ` +
-            `en ${Math.round(props.loadMs)} ms`,
-        );
-      })
-      .catch((error) => console.warn('Atelier des stands indisponible', error));
-  }
 
   function simulate(dt: number, controls: VehicleInput): void {
     const locked = race ? race.locked : false;
