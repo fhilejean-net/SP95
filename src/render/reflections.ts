@@ -13,7 +13,7 @@ export type ReflectionFamily = 'paint' | 'metal' | 'glass' | 'matte' | 'tyre';
  * Intensité d'environnement sous laquelle ces valeurs ont été mesurées à
  * l'écran : celle d'`apres-midi`.
  */
-export const REFLECTION_REFERENCE = 0.3;
+const REFLECTION_REFERENCE = 0.3;
 
 /**
  * Intensités mesurées, par famille.
