@@ -22,6 +22,7 @@ import {
 } from './layout.ts';
 import { GROUP_GROUND, GROUP_WORLD } from '../physics/vehicle.ts';
 import { createAsphaltTexture } from '../render/materials.ts';
+import { loadGlb, prefetchGlb } from '../render/glbCache.ts';
 import {
   buildRoadMesh,
   buildRoadSurface,
@@ -406,6 +407,11 @@ function uvInTile(mesh: THREE.Mesh): boolean {
   return true;
 }
 
+/** Commande la dalle du circuit pendant que le terrain se prépare. */
+export function prefetchCircuit(): void {
+  prefetchGlb(CIRCUIT_URL);
+}
+
 export async function buildCircuit(
   scene: THREE.Scene,
   world: RAPIER.World,
@@ -414,7 +420,7 @@ export async function buildCircuit(
   const loadStarted = performance.now();
   const loader = new GLTFLoader();
   loader.setMeshoptDecoder(MeshoptDecoder);
-  const gltf = await loader.loadAsync(CIRCUIT_URL);
+  const gltf = await loadGlb(loader, CIRCUIT_URL);
   const loadMs = performance.now() - loadStarted;
 
   const root = gltf.scene;

@@ -6,6 +6,7 @@ import type { CarVisual } from './car.ts';
 import type { CarDef } from '../game/cars.ts';
 import type { VehicleSpec } from '../physics/vehicle.ts';
 import { reflectionIntensity, type ReflectionFamily } from './reflections.ts';
+import { loadGlb, prefetchGlb } from './glbCache.ts';
 import type { SkyLighting } from './sky.ts';
 import {
   clusterWheels,
@@ -685,13 +686,22 @@ function buildFallbackCar(
   };
 }
 
+/**
+ * Commande la voiture choisie avant le « Prêt ». Un modèle de série pèse une
+ * dizaine de mégaoctets : le télécharger après le monde rajoutait son temps de
+ * réseau au chargement de la carte, alors qu'il peut arriver en parallèle.
+ */
+export function prefetchCarModel(def: CarDef): void {
+  prefetchGlb(`${MODEL_ROOT}${def.model}`);
+}
+
 export async function loadCarVisual(
   def: CarDef,
   spec: VehicleSpec,
   /** Ciel de la scène : sa carte et l'intensité à laquelle elle est envoyée. */
   sky: SkyLighting | null = null,
 ): Promise<CarVisual> {
-  const gltf = await loader.loadAsync(`${MODEL_ROOT}${def.model}`);
+  const gltf = await loadGlb(loader, `${MODEL_ROOT}${def.model}`);
   const root = gltf.scene;
   root.updateMatrixWorld(true);
   // Models are authored nose-first in their own direction; the game drives

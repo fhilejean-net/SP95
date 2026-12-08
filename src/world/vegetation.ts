@@ -18,6 +18,7 @@ import {
   surfaceAt,
 } from './layout.ts';
 import { GROUP_WORLD } from '../physics/vehicle.ts';
+import { loadGlb, prefetchGlb } from '../render/glbCache.ts';
 
 /**
  * Trees and grass from the two models the art folder ships.
@@ -33,6 +34,16 @@ import { GROUP_WORLD } from '../physics/vehicle.ts';
 
 const loader = new GLTFLoader();
 const MODEL_ROOT = import.meta.env.BASE_URL;
+/** Les trois modèles de la végétation, commandés ensemble. */
+const VEGETATION_MODELS = ['trees_low_poly.glb', 'birch_trees.glb', 'grass.glb'] as const;
+
+/**
+ * Commande la végétation pendant que le terrain se construit : l'herbe pèse
+ * encore plusieurs mégaoctets, et elle n'arrivait qu'après la ville.
+ */
+export function prefetchVegetation(): void {
+  for (const file of VEGETATION_MODELS) prefetchGlb(`${MODEL_ROOT}models/vegetation/${file}`);
+}
 
 export interface VegetationSummary {
   trees: number;
@@ -312,7 +323,7 @@ export async function buildMollendruzTrees(
   locations: number[][],
   ground: (x: number, z: number) => number,
 ): Promise<number> {
-  const gltf = await loader.loadAsync(`${MODEL_ROOT}models/vegetation/trees_low_poly.glb`);
+  const gltf = await loadGlb(loader, `${MODEL_ROOT}models/vegetation/trees_low_poly.glb`);
   gltf.scene.traverse((child) => {
     const mesh = child as THREE.Mesh;
     if (!mesh.isMesh) return;
@@ -351,9 +362,9 @@ export async function buildVegetation(
   sun: THREE.Vector3,
 ): Promise<VegetationSummary> {
   const [trees, birches, grass] = await Promise.all([
-    loader.loadAsync(`${MODEL_ROOT}models/vegetation/trees_low_poly.glb`),
-    loader.loadAsync(`${MODEL_ROOT}models/vegetation/birch_trees.glb`),
-    loader.loadAsync(`${MODEL_ROOT}models/vegetation/grass.glb`),
+    loadGlb(loader, `${MODEL_ROOT}models/vegetation/trees_low_poly.glb`),
+    loadGlb(loader, `${MODEL_ROOT}models/vegetation/birch_trees.glb`),
+    loadGlb(loader, `${MODEL_ROOT}models/vegetation/grass.glb`),
   ]);
 
   // Leaf cards are alpha-cut in the source; blending them would sort badly at

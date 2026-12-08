@@ -18,8 +18,11 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import RAPIER from '@dimforge/rapier3d-compat';
 import { heightAt, nearestRoad } from './layout.ts';
 import type { EnvironmentMaterials } from '../render/materials.ts';
+import { loadGlb, prefetchGlb } from '../render/glbCache.ts';
 
 const MODELS = `${import.meta.env.BASE_URL}models/buildings`;
+/** Les deux packs de la ville, dans l'ordre où ils sont posés. */
+const PACKS = ['skyline_towers.glb', 'street_fronts.glb'] as const;
 
 /** One lot the town planner hands to the kit: footprint, height and ground. */
 export interface BuildingLot {
@@ -107,7 +110,7 @@ async function loadPack(
 ): Promise<Prototype[]> {
   let gltf;
   try {
-    gltf = await loader.loadAsync(`${MODELS}/${file}`);
+    gltf = await loadGlb(loader, `${MODELS}/${file}`);
   } catch (error) {
     console.warn(`Pack de bâtiments indisponible : ${file}`, error);
     return [];
@@ -141,6 +144,14 @@ async function loadPack(
 }
 
 let cached: Prototype[] | null = null;
+
+/**
+ * Commande les deux packs avant que la ville les demande. Le terrain se
+ * construit pendant le téléchargement, au lieu de l'attendre.
+ */
+export function prefetchBuildingKit(): void {
+  for (const file of PACKS) prefetchGlb(`${MODELS}/${file}`);
+}
 
 export async function loadBuildingKit(): Promise<Prototype[]> {
   if (cached) return cached;

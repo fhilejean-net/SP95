@@ -46,16 +46,16 @@ import { buildColParking } from './world/colParking.ts';
 import { buildMollendruz } from './world/mollendruz.ts';
 import { createColDebug } from './world/colDebug.ts';
 import { NEIGHBOURHOODS, buildCity, syncProps } from './world/city.ts';
-import { buildCircuit, circuitFloor, type CircuitHandles } from './world/circuit.ts';
+import { buildCircuit, circuitFloor, prefetchCircuit, type CircuitHandles } from './world/circuit.ts';
 import { buildFlatCircuit } from './world/flatCircuit.ts';
 import { TRACK, trackDistanceAt, trackSurfaceAt } from './world/trackLayout.ts';
 import { insidePit } from './world/pitLayout.ts';
 import { insideDriftPad } from './world/driftPad.ts';
 import { isMenuOnly, MAP_ID, MAPS, mapUrl, MENU_ROUTES, type MapId } from './game/maps.ts';
-import { BUILDINGS } from './world/buildings.ts';
+import { BUILDINGS, prefetchBuildingKit } from './world/buildings.ts';
 import { buildStreetKit, type StreetKitSummary } from './world/streetkit.ts';
 import { buildPuddles, type PuddleField } from './world/puddles.ts';
-import { buildVegetation, type VegetationSummary } from './world/vegetation.ts';
+import { buildVegetation, prefetchVegetation, type VegetationSummary } from './world/vegetation.ts';
 import { createEnvironmentMaterials } from './render/materials.ts';
 import { createSky, NIGHT_PRESET, pickSkyPreset } from './render/sky.ts';
 import { createCar, updateCarVisual, type CarVisual } from './render/car.ts';
@@ -69,7 +69,8 @@ import { slideAlongGuardrail } from './physics/guardrail.ts';
 import { createAmbientMotes } from './render/ambientMotes.ts';
 import { createSparks } from './render/sparks.ts';
 import { createTireSmoke } from './render/tireSmoke.ts';
-import { loadCarVisual } from './render/carModel.ts';
+import { loadCarVisual, prefetchCarModel } from './render/carModel.ts';
+import { downloadSnapshot, watchDownloads } from './render/glbCache.ts';
 import { buildPitProps } from './render/pitProps.ts';
 import { CARS, carThumb, findCar, loadCarId, saveCarId, type CarDef, type CarId } from './game/cars.ts';
 import { QualityGovernor } from './render/quality.ts';
@@ -164,6 +165,7 @@ const COLLIDE_VIEW = new URLSearchParams(window.location.search).has('collide');
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 const loading = document.getElementById('loading') as HTMLDivElement;
 const loadingText = document.getElementById('loading-text') as HTMLParagraphElement;
+const loadingDetail = document.getElementById('loading-detail') as HTMLParagraphElement;
 const loadingFill = document.getElementById('loading-fill') as HTMLSpanElement;
 const menu = document.getElementById('menu') as HTMLDivElement;
 const pause = document.getElementById('pause') as HTMLDivElement;
@@ -175,6 +177,37 @@ function setLoading(progress: number, text: string): Promise<void> {
   loadingText.textContent = text;
   return new Promise((resolve) => requestAnimationFrame(() => resolve()));
 }
+
+/**
+ * Sous la barre : ce qui est déjà arrivé, et depuis combien de temps.
+ *
+ * Un écran de chargement immobile pendant vingt secondes se lit comme une
+ * panne. Les mégaoctets reçus et le chrono disent le contraire, et ils avancent
+ * même quand un calcul long bloque le fil principal — la barre, elle, ne bouge
+ * que lorsque le chargement veut bien rendre la main.
+ */
+const loadingStarted = performance.now();
+let loadingDetailText = '';
+function refreshLoadingDetail(): void {
+  const download = downloadSnapshot();
+  const seconds = Math.max(0, Math.round((performance.now() - loadingStarted) / 1000));
+  const megabytes = (bytes: number): string => `${Math.round(bytes / 1e6)} Mo`;
+  const parts: string[] = [];
+  if (download.files > 0) {
+    parts.push(
+      download.done < download.files
+        ? `Modèles ${megabytes(download.bytes)} / ${megabytes(download.total)}`
+        : `Modèles reçus : ${megabytes(download.total)}`,
+    );
+  }
+  parts.push(`${seconds} s`);
+  const text = parts.join(' · ');
+  if (text === loadingDetailText) return;
+  loadingDetailText = text;
+  loadingDetail.textContent = text;
+}
+watchDownloads(refreshLoadingDetail);
+const loadingTicker = window.setInterval(refreshLoadingDetail, 1000);
 
 function makeRenderer(lowFx: boolean): THREE.WebGLRenderer {
   const renderer = new THREE.WebGLRenderer({
@@ -276,6 +309,7 @@ async function boot() {
     menuBest.textContent = 'Choisis une destination — la carte ne se charge qu’au clic.';
     await setLoading(1, 'Prêt');
     await new Promise((resolve) => setTimeout(resolve, 120));
+    window.clearInterval(loadingTicker);
     loading.classList.add('done');
     window.setTimeout(() => loading.classList.add('hidden'), 500);
     menu.classList.remove('hidden');
@@ -288,6 +322,18 @@ async function boot() {
     });
     return;
   }
+
+  /**
+   * Le réseau part maintenant, le processeur suit : le terrain, les routes et
+   * la ville se construisent pendant que les modèles descendent. Sans ces
+   * commandes anticipées, chaque gros fichier attendait la fin du précédent —
+   * et la carte ne s'ouvrait qu'après la somme des téléchargements.
+   */
+  const startingCar: CarDef = findCar(loadCarId());
+  prefetchCarModel(startingCar);
+  if (SUZUKA_MAP) prefetchCircuit();
+  if (!TRACK_MAP) prefetchVegetation();
+  if (!TRACK_MAP && !MOUNTAIN_MAP) prefetchBuildingKit();
 
   // DIAGNOSTIC CYCLE 10 (temporaire) : compte les dessins réellement émis
   // pendant la passe d'ombre — on reconnaît la passe à sa target.
@@ -511,7 +557,7 @@ async function boot() {
 
   await setLoading(0.88, 'Montage de la voiture…');
   let setup: Setup = loadSetup();
-  let carDef: CarDef = findCar(loadCarId());
+  let carDef: CarDef = startingCar;
   let spec: VehicleSpec = resolveSpec(setup, carDef.spec);
   // Drop the car in at its ride height: spawning higher makes it land on the
   // bump stops and bounce before the player can drive. Taller tires lift it.
@@ -2173,8 +2219,16 @@ async function boot() {
   setCarPose(startPose.x, startPose.z, startPose.heading);
   if (TRACK_MAP) applyTrackMenu();
   if (MOUNTAIN_MAP) applyMapMenu();
+  // Les shaders et les textures ne montent sur le GPU qu'au premier vrai rendu.
+  // Sans cette étape le navigateur le fait après le « Prêt », barre déjà pleine,
+  // et l'écran reste figé une à deux secondes sans que rien ne bouge : c'est
+  // exactement ce qui donne l'impression que le jeu a planté. Le temps est le
+  // même, mais il est annoncé et il tombe juste avant la fin.
+  await setLoading(0.97, 'Compilation des shaders…');
+  renderer.compile(scene, camera);
   await setLoading(1, 'Prêt');
   await new Promise((resolve) => setTimeout(resolve, 220));
+  window.clearInterval(loadingTicker);
   loading.classList.add('done');
   window.setTimeout(() => loading.classList.add('hidden'), 500);
   menu.classList.remove('hidden');
@@ -3548,7 +3602,9 @@ function wireMenuOnly(): void {
 
 boot().catch((error) => {
   console.error(error);
+  window.clearInterval(loadingTicker);
   loadingText.textContent = `Impossible de démarrer le jeu : ${(error as Error).message}`;
   loadingFill.style.background = '#d8342c';
+  loadingDetail.textContent = `${Math.round((performance.now() - loadingStarted) / 1000)} s`;
 });
 
