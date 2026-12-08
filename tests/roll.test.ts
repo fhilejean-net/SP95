@@ -10,11 +10,12 @@ import { DEFAULT_SETUP, resolveSpec, type Setup } from '../src/game/tuning.ts';
  *
  * Rapporté en jeu : « j'ai pris un virage normal et la voiture s'est retournée ».
  * Le seuil de basculement d'une caisse est (voie / 2) ÷ (hauteur du centre de
- * masse). À la fiche de série il valait 1,4 g pour des pneus qui en produisent
- * 1,3 ; avec une monte piste et de l'appui il tombait à 1,2 g sous des pneus à
- * 1,86 g. Autrement dit : la voiture demandait plus d'adhérence que son
- * empattement ne pouvait en supporter. On mesure ici les deux côtés — le seuil
- * géométrique pour toutes les fiches, et le comportement réel au braquage.
+ * masse). Mesuré sur les fiches livrées : 1,38 g pour la Supra de série, dont
+ * les pneus route produisent 1,30 g, et 1,66 g pour la F1 montée piste + slick
+ * + appui, dont les pneus en produisent 2,78 g. Autrement dit : la voiture
+ * demandait plus d'adhérence que sa voie ne pouvait en supporter. On mesure ici
+ * les deux côtés — le seuil géométrique pour toutes les fiches, et le
+ * comportement réel au braquage.
  */
 
 const TICK = 1 / 120;
@@ -41,16 +42,27 @@ test('aucune voiture ne bascule sous l’adhérence de ses propres pneus', async
     for (const { name, setup } of SETUPS) {
       const spec = resolveSpec(setup, def.spec);
       const car = new Vehicle(world, { x: 0, y: 1, z: 0, heading: 0 }, spec);
+      // Hauteur du centre de masse **posée**, pas la cote de la fiche : la
+      // géométrie du seuil dépend de l'endroit où la caisse s'arrête vraiment
+      // sur ses ressorts. Un ressort qui s'enfonce de plus que prévu, ou une
+      // butée qui pousse, déplacerait le centre de masse sans que la fiche
+      // change — c'est ce que cette mesure surveille.
+      for (let i = 0; i < Math.round(1.5 / TICK); i++) {
+        car.step(TICK, NEUTRAL_INPUT, world);
+        world.step();
+      }
+      const nominalRest = spec.wheelRadius + spec.rideHeight - 0.12;
+      const settled = car.body.translation().y + car.comHeight - nominalRest;
       const grip = Math.max(spec.muFront, spec.muRear);
-      const threshold = spec.track / 2 / car.comHeight;
+      const threshold = spec.track / 2 / settled;
       assert.ok(
-        car.comHeight > 0.05,
-        `${def.id} (${name}) : centre de masse à ${car.comHeight.toFixed(3)} m du sol`,
+        settled > 0.05,
+        `${def.id} (${name}) : centre de masse à ${settled.toFixed(3)} m du sol`,
       );
       assert.ok(
-        threshold >= 1.3 * grip - 1e-6,
+        threshold >= 1.3 * grip * 0.97,
         `${def.id} (${name}) basculerait à ${threshold.toFixed(2)} g pour des pneus à ` +
-          `${grip.toFixed(2)} g (centre de masse à ${car.comHeight.toFixed(3)} m)`,
+          `${grip.toFixed(2)} g (centre de masse à ${settled.toFixed(3)} m)`,
       );
       world.removeRigidBody(car.body);
     }

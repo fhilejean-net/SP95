@@ -221,11 +221,12 @@ export function createSky(
   const sun = new THREE.DirectionalLight(preset.sunColor, preset.sunIntensity);
   sun.position.copy(sunDirection).multiplyScalar(400);
   // La carte d'ombre du soleil est bien écrite et bien lue : mesure A/B sur la
-  // même scène à `fx=full`, 403 dessins dans la carte, 900 pixels changent sous
-  // la voiture et son ombre se lit au sol. Elle avait été coupée sur une mesure
+  // même scène à `fx=full` (Suzuka, vue arrière), 900 pixels changent sous la
+  // voiture et son ombre se lit au sol. Elle avait été coupée sur une mesure
   // faite en `fx=low`, où `renderer.shadowMap.enabled` est faux par construction
-  // — la passe ne pouvait rien déposer. C'est elle qui pose la voiture sur
-  // l'asphalte et qui creuse les passages de roue et l'aileron.
+  // — la passe ne pouvait rien déposer, quel que soit le réglage. C'est elle qui
+  // pose la voiture sur l'asphalte et qui creuse les passages de roue et
+  // l'aileron.
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   // PCF échantillonne un disque de Vogel autour du texel : 1,6 texel de rayon
