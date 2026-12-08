@@ -20,14 +20,16 @@ export function createAsphaltTexture(): THREE.CanvasTexture {
   const { canvas, ctx } = makeCanvas(256, 256);
   const rand = seededRandom(7);
   // L'asphalte était si sombre qu'en ombre il tombait au noir pur et que le
-  // grain disparaissait. Un gris moyen garde la route lisible sans la blanchir.
-  ctx.fillStyle = '#6b6c73';
+  // grain disparaissait ; en plein soleil il restait un ruban bleu nuit, à des
+  // années-lumière du bitume gris des stands. Un gris clair garde la route
+  // lisible sans la blanchir.
+  ctx.fillStyle = '#96979e';
   ctx.fillRect(0, 0, 256, 256);
   // Taches larges, dessinées aussi sur les copies qui débordent du carreau :
   // sans ça une tache coupée au bord laissait une ligne nette à chaque
   // raccord d'asphalte, tous les `TRACK_TILE` mètres de piste.
   for (let i = 0; i < 320; i++) {
-    const g = 74 + Math.floor(rand() * 68);
+    const g = 108 + Math.floor(rand() * 82);
     ctx.fillStyle = `rgba(${g},${g},${g + 4},${0.22 + rand() * 0.33})`;
     const x = rand() * 256;
     const y = rand() * 256;
@@ -48,7 +50,7 @@ export function createAsphaltTexture(): THREE.CanvasTexture {
   // « rustines » en courbes de Bézier ressortaient en zigzag répété le long de la
   // route — la texture cassée posée sur l'asphalte que voyait le joueur.
   for (let i = 0; i < 5200; i++) {
-    const g = 64 + Math.floor(rand() * 78);
+    const g = 96 + Math.floor(rand() * 82);
     ctx.fillStyle = `rgba(${g},${g},${g + 4},${0.28 + rand() * 0.34})`;
     const s = 1.2 + rand() * 1.6;
     ctx.fillRect(rand() * 256, rand() * 256, s, s);
@@ -57,7 +59,7 @@ export function createAsphaltTexture(): THREE.CanvasTexture {
   // en un gris lisse. Ces cailloux donnent l'échelle et le contraste du bitume.
   for (let i = 0; i < 500; i++) {
     const light = rand() < 0.5;
-    const g = light ? 118 + Math.floor(rand() * 32) : 58 + Math.floor(rand() * 26);
+    const g = light ? 158 + Math.floor(rand() * 32) : 88 + Math.floor(rand() * 28);
     ctx.fillStyle = `rgba(${g},${g},${g + 3},${0.3 + rand() * 0.25})`;
     const s = 1.2 + rand() * 1.2;
     ctx.beginPath();
@@ -221,8 +223,11 @@ export function createTrackSurfaceTextures(anisotropy: number, size = 512): {
       // Agrégat : le sommet d'un gravier renvoie plus de lumière que le liant,
       // mais très peu — un asphalte neigeux se lit comme du gravier, pas comme
       // une piste. Le grain doit se deviner, pas clignoter.
-      const aggregate = Math.max(0, height - 0.62) * 42;
-      const value = 46 + (height - 0.5) * 20 + (grain - 0.5) * 9 + aggregate;
+      const aggregate = Math.max(0, height - 0.62) * 30;
+      // Même gris que le bitume des stands (`createAsphaltTexture`) : la piste
+      // et la voie des stands se rejoignent sans marche de ton, au lieu de lire
+      // comme deux routes superposées.
+      const value = 132 + (height - 0.5) * 22 + (grain - 0.5) * 8 + aggregate;
       albedo[index * 4] = clamp(value * 0.98);
       albedo[index * 4 + 1] = clamp(value);
       albedo[index * 4 + 2] = clamp(value * 1.05);

@@ -129,11 +129,17 @@ export class ChaseCamera {
     // A bike is smaller and its rider's head sits where a car's roof would be:
     // the car framing left it looking like a toy in the middle of the road.
     const near = this.mode === 'near';
-    const base = near ? (bike ? 3.1 : 4.4) : bike ? 4.3 : 6.2;
-    const stretch = near ? (bike ? 0.9 : 1.6) : bike ? 1.3 : 2.6;
-    const distance = base + Math.min(stretch, speed * 0.035) + zoom;
+    // La vitesse poussait la caméra jusqu'à 2,6 m derrière la voiture en plus
+    // de lui ouvrir le champ : à 200 km/h la caisse filait au tiers du cadre et
+    // le joueur perdait le contact avec elle. L'allongement se limite maintenant
+    // à 60 cm, l'effet de vitesse passant par le FOV.
+    const base = near ? (bike ? 3.1 : 4.3) : bike ? 4.2 : 5.95;
+    const stretch = near ? (bike ? 0.35 : 0.5) : bike ? 0.4 : 0.6;
+    const distance = base + Math.min(stretch, speed * 0.01) + zoom;
+    // Même raison que la distance : la vitesse ne doit pas surélever la caméra
+    // au point de réduire la voiture à une tache.
     const height =
-      (near ? (bike ? 1.15 : 1.45) : bike ? 1.35 : 1.85) + Math.min(1.1, speed * 0.012) + orbitPitch * 4.5;
+      (near ? (bike ? 1.15 : 1.45) : bike ? 1.35 : 1.85) + Math.min(0.6, speed * 0.008) + orbitPitch * 4.5;
 
     this.desired.copy(position).addScaledVector(behind, distance);
     this.desired.y = position.y + height;

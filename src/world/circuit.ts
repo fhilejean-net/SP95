@@ -407,6 +407,51 @@ function uvInTile(mesh: THREE.Mesh): boolean {
   return true;
 }
 
+/**
+ * Rétablit la découpe alpha que l'export du relevé a perdue.
+ *
+ * 62 matières du fichier portent une texture avec un canal alpha — le grillage
+ * des clôtures, le disque ajouré de la grande roue, les panneaux et les cartes
+ * de fond — mais se déclarent **opaques** : l'`alphaMode` n'a pas survécu à
+ * l'export. Three les dessinait donc en cartes pleines, et le joueur voyait un
+ * disque gris à la place de la grande roue et des murs noirs à la place des
+ * grilles. On ne touche qu'aux matières dont l'image a réellement des pixels
+ * transparents (un liseré d'anticrénelage fait 1 % de pixels clairs, une vraie
+ * découpe bien plus).
+ */
+function applyMissingAlphaCutouts(root: THREE.Object3D): number {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 64;
+  const context = canvas.getContext('2d', { willReadFrequently: true });
+  if (!context) return 0;
+  const seen = new Set<THREE.Material>();
+  let cut = 0;
+  root.traverse((object) => {
+    if (!(object as THREE.Mesh).isMesh) return;
+    const mesh = object as THREE.Mesh;
+    for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+      const standard = material as THREE.MeshStandardMaterial;
+      if (!standard || seen.has(standard)) continue;
+      seen.add(standard);
+      if (standard.transparent || standard.alphaTest > 0 || !standard.map?.image) continue;
+      let clear = 0;
+      try {
+        context.clearRect(0, 0, 64, 64);
+        context.drawImage(standard.map.image as CanvasImageSource, 0, 0, 64, 64);
+        const data = context.getImageData(0, 0, 64, 64).data;
+        for (let i = 3; i < data.length; i += 4) if (data[i] < 32) clear++;
+      } catch {
+        continue;
+      }
+      if (clear < 64 * 64 * 0.03) continue;
+      standard.alphaTest = 0.5;
+      standard.needsUpdate = true;
+      cut++;
+    }
+  });
+  return cut;
+}
+
 /** Commande la dalle du circuit pendant que le terrain se prépare. */
 export function prefetchCircuit(): void {
   prefetchGlb(CIRCUIT_URL);
@@ -628,6 +673,9 @@ export async function buildCircuit(
       standard.needsUpdate = true;
     }
   });
+
+  const cutouts = applyMissingAlphaCutouts(root);
+  console.log(`Circuit : ${cutouts} matières passées en découpe alpha (alphaMode absent du relevé)`);
 
   // Diagnostic : les matières que le parseur laisse sans image après toutes
   // les retouches. Le relief et la distance font le reste à l'écran, mais une

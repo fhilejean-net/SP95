@@ -373,9 +373,34 @@ function meshList(root: THREE.Object3D): THREE.Mesh[] {
   const out: THREE.Mesh[] = [];
   root.traverse((child) => {
     const mesh = child as THREE.Mesh;
-    if (mesh.isMesh) out.push(mesh);
+    if (mesh.isMesh && mesh.visible) out.push(mesh);
   });
   return out;
+}
+
+/**
+ * Masque la dalle plate que certains packs posent sous la voiture.
+ *
+ * La Supra embarque un plan « under lighting » large comme la caisse et posé à
+ * sa cote la plus basse : en jeu il se lit comme un socle noir sous les roues.
+ * Le showroom masquait déjà cette dalle ; en course elle restait visible. Même
+ * règle ici : une surface plate, plus large que la voiture sur les deux axes
+ * et collée à son point bas.
+ */
+function hideGroundSlabs(root: THREE.Object3D): void {
+  const whole = new THREE.Box3().setFromObject(root);
+  if (whole.isEmpty()) return;
+  const wholeSize = whole.getSize(new THREE.Vector3());
+  root.traverse((node) => {
+    const mesh = node as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const box = new THREE.Box3().setFromObject(mesh);
+    const size = box.getSize(new THREE.Vector3());
+    if (size.y >= Math.max(size.x, size.z) * 0.02) return;
+    if (size.x <= wholeSize.x * 0.8 || size.z <= wholeSize.z * 0.8) return;
+    if (box.min.y >= whole.min.y + wholeSize.y * 0.05) return;
+    mesh.visible = false;
+  });
 }
 
 function bounds(geometries: THREE.BufferGeometry[]): THREE.Box3 {
@@ -704,6 +729,9 @@ export async function loadCarVisual(
   const gltf = await loadGlb(loader, `${MODEL_ROOT}${def.model}`);
   const root = gltf.scene;
   root.updateMatrixWorld(true);
+  // La dalle plate sous la caisse se retire avant de mesurer quoi que ce soit :
+  // elle élargirait le plancher et la boîte de la carrosserie.
+  hideGroundSlabs(root);
   // Models are authored nose-first in their own direction; the game drives
   // toward -Z, and the wheel mounts are placed from that.
   const yaw = new THREE.Matrix4().makeRotationY(def.yaw);
