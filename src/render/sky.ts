@@ -8,16 +8,18 @@ import { Sky } from 'three/addons/objects/Sky.js';
  * le brouillard, la couleur de fond et surtout l'exposition du rendu.
  *
  * Les valeurs sont mesurées à l'écran, avec le tone mapping AgX (les mêmes
- * nombres vaudraient autre chose pour ACES). L'exposition est réglée pour que
- * l'image garde la même luminosité d'un preset à l'autre ; c'est le **rapport**
- * entre le soleil et le reste de l'éclairage qui décide de tout le reste.
+ * nombres vaudraient autre chose pour ACES). Chaque preset garde la luminosité
+ * qu'on lui a choisie ; c'est le **rapport** entre le soleil et le reste de
+ * l'éclairage qui décide du contraste, et c'est lui qui était faux.
  *
- * Ce rapport était trop faible : mesuré sur la même scène (vue de dessus de la
- * voiture, Suzuka), éteindre le soleil ne changeait l'image que de 42/765, donc
- * une ombre ne pouvait retirer que ces 5 % — invisible. Le soleil monte à 4,5
- * et l'ambiance redescend un peu, l'exposition compense : même luminance
- * moyenne de l'image (61 → 61 sur 255), mais le contraste de l'ombre passe de
- * 17 à 40 sur 765. Les autres presets suivent le même rapport, à leur échelle.
+ * Il était trop faible : mesuré sur la même scène (vue de dessus de la voiture,
+ * Suzuka), éteindre le soleil ne changeait l'image que de 42/765. Une ombre ne
+ * pouvait donc retirer que ces 5 % — le pipeline d'ombre dessinait chaque
+ * image, personne ne le voyait. Le soleil monte et c'est l'hémisphère qui
+ * redescend — pas `environmentIntensity`, qui règle aussi les reflets de la
+ * voiture —, l'exposition compense. Sur `apres-midi` : luminance moyenne de
+ * l'image 61 → 61 sur 255, contraste d'ombre 17 → 37 sur 765. Les autres
+ * presets suivent le même rapport, à leur échelle.
  */
 export interface SkyPreset {
   id: string;
@@ -63,12 +65,12 @@ export const SKY_PRESETS: SkyPreset[] = [
     mieCoefficient: 0.004,
     mieDirectionalG: 0.78,
     sunColor: 0xffdcae,
-    sunIntensity: 4.5,
+    sunIntensity: 4.8,
     hemisphereSky: 0x9fb8d6,
     hemisphereGround: 0x4a4538,
-    hemisphereIntensity: 0.26,
-    environmentIntensity: 0.25,
-    exposure: 0.6,
+    hemisphereIntensity: 0.16,
+    environmentIntensity: 0.3,
+    exposure: 0.5,
     fogColor: 0xaebcc4,
     fogNear: 460,
     fogFar: 1950,
@@ -84,12 +86,12 @@ export const SKY_PRESETS: SkyPreset[] = [
     mieCoefficient: 0.008,
     mieDirectionalG: 0.82,
     sunColor: 0xffd2a2,
-    sunIntensity: 3.4,
+    sunIntensity: 3.6,
     hemisphereSky: 0xb2c2cf,
     hemisphereGround: 0x504b3e,
-    hemisphereIntensity: 0.38,
-    environmentIntensity: 0.25,
-    exposure: 0.77,
+    hemisphereIntensity: 0.24,
+    environmentIntensity: 0.3,
+    exposure: 0.55,
     fogColor: 0xbfc8cc,
     fogNear: 240,
     fogFar: 1250,
