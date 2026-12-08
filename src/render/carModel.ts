@@ -5,7 +5,8 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import type { CarVisual } from './car.ts';
 import type { CarDef } from '../game/cars.ts';
 import type { VehicleSpec } from '../physics/vehicle.ts';
-import { REFLECTION_REFERENCE, reflectionScale } from './reflections.ts';
+import { reflectionIntensity, type ReflectionFamily } from './reflections.ts';
+import type { SkyLighting } from './sky.ts';
 import {
   clusterWheels,
   contactHubs,
@@ -71,11 +72,6 @@ const PAINT_MATERIAL = /paint|body|colou?r|carrosserie|peinture|textured/i;
 const GLASS_MATERIAL = /glass|window|vitre|pare-?brise|windshield/i;
 const GLOSS_MATERIAL = /chrome|metal|m[eé]tal|rim|jante|exhaust|silver|alu/i;
 const TYRE_MATERIAL = /tyre|tire|rubber|pneu|tread|gum/i;
-const METAL_ENV_INTENSITY = 1.45;
-/** Le verre renvoie le ciel presque tel quel : c'est ce qui fait une vitre. */
-const GLASS_ENV_INTENSITY = 1.3;
-const MATTE_ENV_INTENSITY = 0.55;
-const TYRE_ENV_INTENSITY = 0.3;
 /**
  * Peinture : métallisée, vernie, et c'est la couleur qui teinte le reflet.
  *
@@ -91,7 +87,6 @@ const TYRE_ENV_INTENSITY = 0.3;
  * qui donne le côté « mouillé » sur les arêtes, et il reste fin pour ne pas
  * rajouter un voile blanc par-dessus la teinte.
  */
-const PAINT_ENV_INTENSITY = 0.75;
 const PAINT_CLEARCOAT = 1;
 const PAINT_CLEARCOAT_ROUGHNESS = 0.035;
 const PAINT_ROUGHNESS = 0.27;
@@ -106,43 +101,38 @@ const PAINT_SPECULAR = 0.4;
 const SUPRA_PAINT_TINT = new THREE.Color(0xffd8b8);
 const WHITE_PAINT = new THREE.Color(0xffffff);
 
-/**
- * Convertit une peinture en matériau physique verni. Les autres matières
- * (pneus, jantes, verre) sont rendues telles quelles : un clearcoat sur un pneu
- * le rend huileux.
- */
+/** Famille de reflet d'une matière, d'après le nom de son nœud. */
+function reflectionFamily(name: string): ReflectionFamily {
+  if (TYRE_MATERIAL.test(name)) return 'tyre';
+  if (GLASS_MATERIAL.test(name)) return 'glass';
+  if (GLOSS_MATERIAL.test(name)) return 'metal';
+  return 'matte';
+}
 
 /**
  * Attache la carte du ciel à une matière, avec l'intensité de sa famille.
  *
  * Sans `envMap` propre, le rendu impose `scene.environmentIntensity` et la
  * matière ne peut plus dire qu'elle réfléchit plus (jante) ou moins (pneu) que
- * le reste de la scène.
+ * le reste de la scène. L'intensité vient de `reflections.ts`, qui la fait
+ * suivre le preset du ciel.
  */
-function dressMaterial(
-  material: THREE.Material,
-  env: THREE.Texture | null,
-  reflection = 1,
-): THREE.Material {
-  if (!env || !(material instanceof THREE.MeshStandardMaterial)) return material;
-  const name = material.name ?? '';
-  material.envMap = env;
-  material.envMapIntensity =
-    (TYRE_MATERIAL.test(name)
-      ? TYRE_ENV_INTENSITY
-      : GLASS_MATERIAL.test(name)
-        ? GLASS_ENV_INTENSITY
-        : GLOSS_MATERIAL.test(name)
-          ? METAL_ENV_INTENSITY
-          : MATTE_ENV_INTENSITY) * reflection;
+function dressMaterial(material: THREE.Material, sky: SkyLighting | null): THREE.Material {
+  if (!sky || !(material instanceof THREE.MeshStandardMaterial)) return material;
+  material.envMap = sky.texture;
+  material.envMapIntensity = reflectionIntensity(
+    reflectionFamily(material.name ?? ''),
+    sky.intensity,
+  );
   return material;
 }
 
-function glossPaint(
-  material: THREE.Material,
-  env: THREE.Texture | null = null,
-  reflection = 1,
-): THREE.Material {
+/**
+ * Convertit une peinture en matériau physique verni. Les autres matières
+ * (pneus, jantes, verre) sont rendues telles quelles : un clearcoat sur un pneu
+ * le rend huileux.
+ */
+function glossPaint(material: THREE.Material, sky: SkyLighting | null = null): THREE.Material {
   if (!(material instanceof THREE.MeshStandardMaterial)) return material;
   if (material.transparent || !PAINT_MATERIAL.test(material.name ?? '')) return material;
   // On recopie champ par champ, pas `copy()` : `MeshPhysicalMaterial.copy()`
@@ -179,8 +169,8 @@ function glossPaint(
     clearcoat: PAINT_CLEARCOAT,
     clearcoatRoughness: PAINT_CLEARCOAT_ROUGHNESS,
     // `envMap` sur la matière : le rendu ne réécrit plus l'intensité.
-    envMap: env,
-    envMapIntensity: PAINT_ENV_INTENSITY * reflection,
+    envMap: sky?.texture ?? null,
+    envMapIntensity: sky ? reflectionIntensity('paint', sky.intensity) : 1,
   });
   // La couche de base reste diélectrique et discrète : le miroitement de la
   // peinture vient du vernis au-dessus, pas d'un second miroir qui blanchirait
@@ -483,10 +473,8 @@ function buildFallbackCar(
   wheelPose: WheelPose[] | null = null,
   /** Décalage vertical de la caisse seule, en mètres (voir CarDef.bodyLift). */
   bodyLift = 0,
-  /** Carte du ciel, pour que la peinture reflète autre chose que 30 % du ciel. */
-  env: THREE.Texture | null = null,
-  /** Échelle des réflexions de ce ciel (voir `reflectionScale`). */
-  reflection = 1,
+  /** Ciel de la scène : sa carte et l'intensité à laquelle elle est envoyée. */
+  sky: SkyLighting | null = null,
 ): CarVisual {
   // Où poser les roues (pose explicite, mesure, puis fiche) et de combien
   // translater la carrosserie pour que ses passages tombent sur les moyeux.
@@ -560,8 +548,8 @@ function buildFallbackCar(
     if (uvs) part.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
     part.computeVertexNormals();
     const sourceMaterials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-    const materials = sourceMaterials.map((material) => dressMaterial(material, env, reflection));
-    const glossed = materials.map((entry) => glossPaint(entry, env, reflection));
+    const materials = sourceMaterials.map((material) => dressMaterial(material, sky));
+    const glossed = materials.map((entry) => glossPaint(entry, sky));
     const bodyMesh = new THREE.Mesh(part, Array.isArray(mesh.material) ? glossed : glossed[0]);
     bodyMesh.castShadow = true;
     bodyMesh.receiveShadow = true;
@@ -616,15 +604,13 @@ function buildFallbackCar(
   }
   const tyre = dressMaterial(
     new THREE.MeshStandardMaterial({ name: 'tyre', color: 0x141517, roughness: 0.9, metalness: 0.02 }),
-    env,
-    reflection,
+    sky,
   );
   // Jantes dorées : c'est la seule voiture qui passe par ce repli, et ses
   // jantes d'origine sont jaunes. Des disques gris faisaient accessoire.
   const rim = dressMaterial(
     new THREE.MeshStandardMaterial({ name: 'rim', color: 0xd0a52a, roughness: 0.28, metalness: 0.82 }),
-    env,
-    reflection,
+    sky,
   );
   const wheelGroups: THREE.Group[] = [];
   for (const hub of hubs) {
@@ -702,11 +688,9 @@ function buildFallbackCar(
 export async function loadCarVisual(
   def: CarDef,
   spec: VehicleSpec,
-  env: THREE.Texture | null = null,
-  /** Intensité du ciel qui éclaire la scène (voir `reflectionScale`). */
-  envIntensity = REFLECTION_REFERENCE,
+  /** Ciel de la scène : sa carte et l'intensité à laquelle elle est envoyée. */
+  sky: SkyLighting | null = null,
 ): Promise<CarVisual> {
-  const reflection = reflectionScale(envIntensity);
   const gltf = await loader.loadAsync(`${MODEL_ROOT}${def.model}`);
   const root = gltf.scene;
   root.updateMatrixWorld(true);
@@ -808,8 +792,7 @@ export async function loadCarVisual(
       null,
       def.wheelPose,
       def.bodyLift ?? 0,
-      env,
-      reflection,
+      sky,
     );
   }
 
@@ -971,8 +954,7 @@ export async function loadCarVisual(
         measuredPicks,
         null,
         0,
-        env,
-        reflection,
+        sky,
       );
     }
     hubs = detected.map((pick) => new THREE.Vector3(pick.hub[0], pick.hub[1], pick.hub[2]));
@@ -1098,7 +1080,7 @@ export async function loadCarVisual(
   for (const mesh of meshes) {
     const geometry = geometries.get(mesh)!;
     const sourceMaterials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-    const materials = sourceMaterials.map((material) => dressMaterial(material, env, reflection));
+    const materials = sourceMaterials.map((material) => dressMaterial(material, sky));
     const material = Array.isArray(mesh.material) ? materials : materials[0];
     const index = owner.get(mesh);
     if (index === undefined) {
@@ -1108,8 +1090,8 @@ export async function loadCarVisual(
       // plastique. Il ne s'applique qu'au maillage nommé comme la peinture, et
       // jamais à un matériau transparent (vitres, optiques).
       const glossed = Array.isArray(material)
-        ? material.map((entry) => glossPaint(entry, env, reflection))
-        : glossPaint(material, env, reflection);
+        ? material.map((entry) => glossPaint(entry, sky))
+        : glossPaint(material, sky);
       const body = new THREE.Mesh(geometry, glossed);
       body.castShadow = true;
       body.receiveShadow = true;

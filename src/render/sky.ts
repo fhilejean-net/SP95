@@ -141,7 +141,11 @@ export const SKY_PRESETS: SkyPreset[] = [
 export function pickSkyPreset(): SkyPreset {
   const requested = new URLSearchParams(window.location.search).get('light');
   if (requested) {
-    const found = SKY_PRESETS.find((preset) => preset.id === requested);
+    // La nuit n'est pas dans la table du tirage (elle appartient à la carte de
+    // montagne), mais elle doit rester sélectionnable à la main : sans ça, la
+    // lumière sous laquelle le joueur passe deux chargements sur cinq n'était
+    // vérifiable ni à l'œil ni par une capture.
+    const found = [NIGHT_PRESET, ...SKY_PRESETS].find((preset) => preset.id === requested);
     if (found) return found;
   }
   const table = [
@@ -154,17 +158,26 @@ export function pickSkyPreset(): SkyPreset {
   return table[Math.floor(Math.random() * table.length)];
 }
 
+/**
+ * Ce qu'une matière a besoin de savoir du ciel : sa carte filtrée en PMREM et
+ * l'intensité sous laquelle la scène la reçoit.
+ *
+ * Les deux vont ensemble. Attacher la carte à une matière la fait échapper à
+ * `scene.environmentIntensity` (le rendu réécrit alors `envMapIntensity`), donc
+ * c'est à l'appelant de lui rendre la bonne valeur : les séparer, c'est laisser
+ * une voiture refléter le ciel de midi sous la lune.
+ */
+export interface SkyLighting {
+  texture: THREE.Texture;
+  intensity: number;
+}
+
 export interface SkyResult {
   sun: THREE.DirectionalLight;
   sunDirection: THREE.Vector3;
   sky: Sky;
   preset: SkyPreset;
-  /**
-   * Carte d'environnement du ciel, déjà filtrée en PMREM. Les voitures s'en
-   * servent comme `envMap` de leurs propres matières : sans cela le rendu
-   * réécrit leur intensité avec celle de la scène (voir `carModel.ts`).
-   */
-  environment: THREE.Texture;
+  lighting: SkyLighting;
 }
 
 export function createSky(
@@ -263,5 +276,11 @@ export function createSky(
   scene.fog = new THREE.Fog(preset.fogColor, preset.fogNear, preset.fogFar);
 
   document.documentElement.dataset.sky = preset.id;
-  return { sun, sunDirection, sky, preset, environment: envTexture };
+  return {
+    sun,
+    sunDirection,
+    sky,
+    preset,
+    lighting: { texture: envTexture, intensity: preset.environmentIntensity },
+  };
 }

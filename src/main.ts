@@ -587,7 +587,7 @@ async function boot() {
   let car: CarVisual = createCar();
   let carIsModel = false;
   try {
-    car = await loadCarVisual(carDef, spec, sky.environment, sky.preset.environmentIntensity);
+    car = await loadCarVisual(carDef, spec, sky.lighting);
     // La garde au sol protège le plancher tel qu'il est dessiné, pas une cote
     // recopiée dans la fiche : le rendu vient de mesurer le maillage.
     carVehicle.setBodyFloor(car.bodyFloor);
@@ -1765,12 +1765,7 @@ async function boot() {
     showroom.markLoading(id);
     let next: CarVisual;
     try {
-      next = await loadCarVisual(
-        def,
-        resolveSpec(setup, def.spec),
-        sky.environment,
-        sky.preset.environmentIntensity,
-      );
+      next = await loadCarVisual(def, resolveSpec(setup, def.spec), sky.lighting);
     } catch (error) {
       console.error(error);
       showroom.clearPending(id);
