@@ -296,6 +296,24 @@ const CHASSIS_LIFT = 0.12;
 const RESCUE_DEPTH = 0.6;
 
 /**
+ * Marge de stabilité en roulis.
+ *
+ * Une voiture bascule quand son accélération latérale dépasse
+ * (voie / 2) ÷ (hauteur du centre de masse). À la fiche de série ce seuil valait
+ * 1,4 g : les pneus route en produisent 1,3, donc la marge était d'un dixième
+ * de g — et une monte piste (1,86 g avec l'appui) passait carrément au-dessus.
+ * Mesuré au banc : la F1 en slick + appui se mettait sur le toit au braquage à
+ * 160 km/h, et la Supra n'était qu'à quelques pour cent du seuil.
+ *
+ * On abaisse donc le centre de masse de chaque voiture jusqu'à ce que le seuil
+ * de basculement vaille 1,3 fois l'adhérence de ses propres pneus. C'est la
+ * même correction que celle du kart (voir `comY` dans `cars.ts`), appliquée à
+ * toutes les fiches au lieu d'une seule. Une voiture ne peut alors plus se
+ * retourner sur un virage, quel que soit son réglage.
+ */
+const ROLLOVER_SAFETY = 1.3;
+
+/**
  * Amortissement des suspensions, en facteur de la spécification. Les
  * spécifications ont été réglées sur un asphalte lisse : sur la piste, le relief
  * court restant renvoie des coups secs et les ressorts rebondissaient comme un
@@ -358,6 +376,13 @@ export class Vehicle {
   readonly restLength: number;
   readonly maxLength: number;
   readonly bumpStop: number;
+  /**
+   * Cote du centre de masse dans le repère du châssis, après stabilisation en
+   * roulis : c'est elle qui fixe le seuil de basculement (voie/2 ÷ hauteur).
+   */
+  readonly comY: number;
+  /** Hauteur du centre de masse au-dessus du sol au repos, en mètres. */
+  readonly comHeight: number;
 
   private readonly wheelInertia: number;
   private readonly maxSpringForce: number;
@@ -481,6 +506,15 @@ export class Vehicle {
     // minimum nécessaire au lieu d'être crue sur parole.
     const restHeight = spec.wheelRadius + spec.rideHeight - 0.12;
     const colliderY = Math.max(0.02 + CHASSIS_LIFT, spec.bodyHalf.y - restHeight + 0.05);
+    // Hauteur du centre de masse qui garde la caisse sous son seuil de
+    // basculement : l'origine du corps est à `restHeight` du sol au repos, le
+    // centre de masse à `colliderY + comY` dans son repère.
+    const grip = Math.max(spec.muFront, spec.muRear);
+    const stableCom =
+      (spec.track / 2) / (ROLLOVER_SAFETY * Math.max(grip, 0.2)) - restHeight - colliderY;
+    const comY = Math.min(spec.comY ?? -0.12, stableCom);
+    this.comY = comY;
+    this.comHeight = restHeight + colliderY + comY;
 
     this.collider = world.createCollider(
       RAPIER.ColliderDesc.cuboid(spec.bodyHalf.x, spec.bodyHalf.y, spec.bodyHalf.z)
@@ -488,7 +522,7 @@ export class Vehicle {
         .setCollisionGroups(CHASSIS_UPRIGHT)
         .setMassProperties(
           spec.mass,
-          { x: 0, y: spec.comY ?? -0.12, z: 0 },
+          { x: 0, y: comY, z: 0 },
           {
             x: 2280 * (spec.mass / 1350),
             y: 2420 * (spec.mass / 1350),
