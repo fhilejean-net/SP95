@@ -159,6 +159,12 @@ export interface SkyResult {
   sunDirection: THREE.Vector3;
   sky: Sky;
   preset: SkyPreset;
+  /**
+   * Carte d'environnement du ciel, déjà filtrée en PMREM. Les voitures s'en
+   * servent comme `envMap` de leurs propres matières : sans cela le rendu
+   * réécrit leur intensité avec celle de la scène (voir `carModel.ts`).
+   */
+  environment: THREE.Texture;
 }
 
 export function createSky(
@@ -195,6 +201,18 @@ export function createSky(
   envUniforms.mieDirectionalG.value = preset.mieDirectionalG;
   envUniforms.sunPosition.value.copy(sunDirection);
   envScene.add(envSky);
+  // Un sol sombre sous l'horizon. Sans lui, la carte n'est qu'un ciel uni :
+  // réfléchie sur une aile, elle donne un aplat clair au lieu d'un reflet qui
+  // se lit. Un vrai sol d'asphalte fait apparaître l'horizon et la ligne de
+  // caisse, ce qui est exactement ce qu'on attend d'une peinture vernie. La
+  // dalle est sous l'origine (le piège de la caméra PMREM) donc elle remplit
+  // tout l'hémisphère bas.
+  const envGround = new THREE.Mesh(
+    new THREE.CircleGeometry(9000, 32).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: 0x2e3133 }),
+  );
+  envGround.position.y = -2;
+  envScene.add(envGround);
   const envTexture = pmrem.fromScene(envScene, 0, 1, 12000).texture;
   scene.environment = envTexture;
   scene.environmentIntensity = preset.environmentIntensity;
@@ -202,14 +220,21 @@ export function createSky(
 
   const sun = new THREE.DirectionalLight(preset.sunColor, preset.sunIntensity);
   sun.position.copy(sunDirection).multiplyScalar(400);
-  // La passe d'ombre du soleil tourne mais ne dépose rien sur l'asphalte de ce
-  // rendu : mesure A/B sur la même scène, 129 pixels changent sur 416 000
-  // quand on la coupe. La carte coûtait donc une passe complète sur 500 000
-  // triangles par image pour rien. Les véhicules et le décor sont ancrés par
-  // les décalques de `grounding.ts` ; on rallume ici le jour où la carte
-  // écrira vraiment.
-  sun.castShadow = false;
+  // La carte d'ombre du soleil est bien écrite et bien lue : mesure A/B sur la
+  // même scène à `fx=full`, 403 dessins dans la carte, 900 pixels changent sous
+  // la voiture et son ombre se lit au sol. Elle avait été coupée sur une mesure
+  // faite en `fx=low`, où `renderer.shadowMap.enabled` est faux par construction
+  // — la passe ne pouvait rien déposer. C'est elle qui pose la voiture sur
+  // l'asphalte et qui creuse les passages de roue et l'aileron.
+  sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
+  // PCF échantillonne un disque de Vogel autour du texel : 1,6 texel de rayon
+  // adoucit le contour de 6 cm sans le délayer.
+  sun.shadow.radius = 1.6;
+  // 15 % de soleil passent sous l'ombre : les tribunes et les murs couvrent une
+  // bonne partie de la voie des stands à 20° de hauteur, et sans ce remplissage
+  // l'asphalte y tombait au noir. L'ombre garde son contour, pas son trou.
+  sun.shadow.intensity = 0.85;
   sun.shadow.camera.near = 1;
   sun.shadow.camera.far = 700;
   // La fenêtre glisse avec la voiture (main.ts) : 64 m autour d'elle couvre les
@@ -237,5 +262,5 @@ export function createSky(
   scene.fog = new THREE.Fog(preset.fogColor, preset.fogNear, preset.fogFar);
 
   document.documentElement.dataset.sky = preset.id;
-  return { sun, sunDirection, sky, preset };
+  return { sun, sunDirection, sky, preset, environment: envTexture };
 }
