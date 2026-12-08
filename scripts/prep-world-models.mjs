@@ -34,8 +34,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
-import { dedup, prune } from '@gltf-transform/functions';
-import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer';
+import { dedup, prune, simplify, weld } from '@gltf-transform/functions';
+import { MeshoptDecoder, MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer';
 import sharp from 'sharp';
 
 /**
@@ -65,7 +65,25 @@ const MODELS = [
   // pour un feuillage vu à trois mètres. Le panneau des stands garde une image
   // plus grande : c'est le seul dont on lit le texte.
   { file: 'public/models/pit/barrier.glb', max: 1024, quality: 86 },
-  { file: 'public/models/pit/urban_tree.glb', max: 1024, quality: 86 },
+  {
+    file: 'public/models/pit/urban_tree.glb',
+    max: 1024,
+    quality: 86,
+    // 183 782 triangles pour un arbre de fond, posé vingt-deux fois dans
+    // l'atelier : à lui seul il pèse 4,0 des 4,4 M de triangles de la carte, et
+    // sa fusion immobilisait le fil principal six secondes à chaque chargement.
+    // Simplifié, il garde sa silhouette de loin et rend l'essentiel de son coût.
+    simplify: {
+      ratio: 0.05,
+      // La tolérance est une fraction de la boîte du maillage : 0,001 arrêtait
+      // la passe à 7 % de triangles gagnés. À 2 %, un arbre de fond ne perd
+      // rien de lisible et rend ce qu'il coûte.
+      error: 0.02,
+      // Déjà sous ce seuil : la passe est finie. Sans ça, chaque exécution
+      // rognerait encore un peu — et un maillage ne se simplifie pas deux fois.
+      under: 25000,
+    },
+  },
   { file: 'public/models/pit/finish_line.glb', max: 1024, quality: 88 },
   { file: 'public/models/pit/pit_board.glb', max: 2048, quality: 88 },
   { file: 'public/models/pit/metal_barrier__game_ready__4k.glb', max: 1024, quality: 86 },
@@ -93,11 +111,26 @@ const dump = argv.includes('--dump-textures')
 // Le décodeur pour les lire, l'encodeur pour les réécrire : sans le second,
 // gltf-transform refuse d'écrire un tampon meshopt.
 await MeshoptEncoder.ready;
+await MeshoptSimplifier.ready;
 const io = new NodeIO()
   .registerExtensions(ALL_EXTENSIONS)
   .registerDependencies({ 'meshopt.decoder': MeshoptDecoder, 'meshopt.encoder': MeshoptEncoder });
 
 const mb = (bytes) => `${(bytes / 1e6).toFixed(2)} Mo`;
+
+/** Triangles de tout le document, indexés ou non. */
+function countTriangles(document) {
+  return document
+    .getRoot()
+    .listMeshes()
+    .flatMap((mesh) => mesh.listPrimitives())
+    .reduce((sum, primitive) => {
+      const indices = primitive.getIndices();
+      // Une primitive non indexée a trois positions par triangle.
+      const vertices = primitive.getAttribute('POSITION')?.getCount() ?? 0;
+      return sum + (indices ? indices.getCount() / 3 : vertices / 3);
+    }, 0);
+}
 
 /** Ramène chaque image sous `max` pixels de côté et l'encode en WebP. */
 async function compressTextures(document, max, quality, dumpDir, label) {
@@ -158,16 +191,7 @@ for (const entry of MODELS.filter((model) => !only || model.file.includes(only))
   }
   const before = fs.statSync(entry.file).size;
   const document = await io.read(entry.file);
-  const triangles = document
-    .getRoot()
-    .listMeshes()
-    .flatMap((mesh) => mesh.listPrimitives())
-    .reduce((sum, primitive) => {
-      const indices = primitive.getIndices();
-      // Une primitive non indexée a trois positions par triangle.
-      const vertices = primitive.getAttribute('POSITION')?.getCount() ?? 0;
-      return sum + (indices ? indices.getCount() / 3 : vertices / 3);
-    }, 0);
+  const triangles = countTriangles(document);
   // Ce que la passe a réellement retiré : c'est ce qui décide d'une réécriture.
   const counts = () => ({
     textures: document.getRoot().listTextures().length,
@@ -178,6 +202,16 @@ for (const entry of MODELS.filter((model) => !only || model.file.includes(only))
   const initial = counts();
 
   await document.transform(dedup(), prune());
+  if (entry.simplify && triangles > entry.simplify.under) {
+    await document.transform(
+      weld(),
+      simplify({
+        simplifier: MeshoptSimplifier,
+        ratio: entry.simplify.ratio,
+        error: entry.simplify.error,
+      }),
+    );
+  }
   if (entry.keep) {
     for (const node of document.getRoot().listNodes()) {
       if (node.getMesh() && !entry.keep.test(node.getName())) node.dispose();
@@ -194,9 +228,10 @@ for (const entry of MODELS.filter((model) => !only || model.file.includes(only))
   }
   const label = path.basename(entry.file, '.glb');
   const textures = await compressTextures(document, entry.max, entry.quality, dump, label);
+  const simplified = countTriangles(document);
   const final = counts();
   const removed = Object.keys(initial).filter((key) => initial[key] !== final[key]);
-  const changed = textures.rewritten > 0 || removed.length > 0;
+  const changed = textures.rewritten > 0 || removed.length > 0 || simplified < triangles;
   // Rien à réencoder ni à élaguer : le fichier est déjà passé par ici. Le
   // réécrire ne ferait que le faire grossir de l'échafaudage de sérialisation.
   if (!changed) {
@@ -223,7 +258,7 @@ for (const entry of MODELS.filter((model) => !only || model.file.includes(only))
   const after = fs.statSync(out).size;
   console.log(
     `${entry.file}\n  ${mb(before)} → ${mb(after)}  (−${Math.round((1 - after / before) * 100)} %)` +
-      ` · ${Math.round(triangles)} triangles · ${textures.count} textures ` +
+      ` · ${Math.round(triangles)}${simplified < triangles ? ` → ${Math.round(simplified)}` : ''} triangles · ${textures.count} textures ` +
       `(${mb(textures.before)} → ${mb(textures.after)}, ${textures.resized} redimensionnées, ` +
       `${textures.rewritten} réencodées` +
       (removed.length ? `, ${removed.join('/')} en moins` : '') +
