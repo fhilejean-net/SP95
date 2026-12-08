@@ -71,7 +71,7 @@ import { createSparks } from './render/sparks.ts';
 import { createTireSmoke } from './render/tireSmoke.ts';
 import { loadCarVisual, prefetchCarModel } from './render/carModel.ts';
 import { downloadSnapshot, watchDownloads } from './render/glbCache.ts';
-import { buildPitProps } from './render/pitProps.ts';
+import { buildPitProps, prefetchPitProps } from './render/pitProps.ts';
 import { CARS, carThumb, findCar, loadCarId, saveCarId, type CarDef, type CarId } from './game/cars.ts';
 import { QualityGovernor } from './render/quality.ts';
 import { GraphicsPanel } from './game/graphicsPanel.ts';
@@ -345,6 +345,9 @@ async function boot() {
   if (SUZUKA_MAP) prefetchCircuit();
   if (!TRACK_MAP) prefetchVegetation();
   if (!TRACK_MAP && !MOUNTAIN_MAP) prefetchBuildingKit();
+  // L'atelier pèse plus que la ville : ses 16 Mo partent maintenant en même
+  // temps que le reste, et la barre les compte au lieu de les ignorer.
+  if (FLAT_MAP) prefetchPitProps();
 
   // DIAGNOSTIC CYCLE 10 (temporaire) : compte les dessins réellement émis
   // pendant la passe d'ombre — on reconnaît la passe à sa target.

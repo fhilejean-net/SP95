@@ -4,6 +4,12 @@
  * compressée. Ce sont eux qui font le poids d'un chargement de carte — la ville
  * téléchargeait 53 Mo avant de s'afficher.
  *
+ * Elle couvre les cinq kits du décor et les quinze modèles de l'atelier des
+ * stands. Les seconds sont compressés en meshopt (`EXT_meshopt_compression`) :
+ * il faut le décodeur pour les lire et l'encodeur pour les réécrire, d'où
+ * `meshoptimizer` en dépendance de développement. Leur géométrie ressort à
+ * l'identique — seules les textures changent.
+ *
  * Ce que la passe fait :
  *   - `dedupe` puis `prune` : doublons et primitives orphelines ;
  *   - textures ramenées sous `max` pixels de côté, encodées en WebP (le canal
@@ -17,7 +23,8 @@
  *
  * Ce qu'elle ne fait pas : ni `simplify`, ni `join`. Les nœuds et les matériaux
  * gardent leurs noms — c'est eux qui désignent les tours, les essieux, les
- * brins d'herbe.
+ * brins d'herbe. Un fichier que réécrire ne ferait pas maigrir garde son
+ * original : la passe allège, elle n'alourdit jamais.
  *
  *   node scripts/prep-world-models.mjs --dry     # ce que la passe gagnerait
  *   node scripts/prep-world-models.mjs --write   # réécrit les fichiers
@@ -28,6 +35,7 @@ import path from 'node:path';
 import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
 import { dedup, prune } from '@gltf-transform/functions';
+import { MeshoptDecoder, MeshoptEncoder } from 'meshoptimizer';
 import sharp from 'sharp';
 
 /**
@@ -52,6 +60,25 @@ const MODELS = [
   },
   { file: 'public/models/vegetation/trees_low_poly.glb', max: 1024, quality: 88 },
   { file: 'public/models/vegetation/birch_trees.glb', max: 1024, quality: 88 },
+  // L'atelier des stands : la carte de Suzuka téléchargeait ces seize modèles
+  // tels quels, dont un barriérage en 4K (3,7 Mo) et un arbre urbain à 3,2 Mo
+  // pour un feuillage vu à trois mètres. Le panneau des stands garde une image
+  // plus grande : c'est le seul dont on lit le texte.
+  { file: 'public/models/pit/barrier.glb', max: 1024, quality: 86 },
+  { file: 'public/models/pit/urban_tree.glb', max: 1024, quality: 86 },
+  { file: 'public/models/pit/finish_line.glb', max: 1024, quality: 88 },
+  { file: 'public/models/pit/pit_board.glb', max: 2048, quality: 88 },
+  { file: 'public/models/pit/metal_barrier__game_ready__4k.glb', max: 1024, quality: 86 },
+  { file: 'public/models/pit/clutter.glb', max: 1024, quality: 86 },
+  { file: 'public/models/pit/hydraulic_car_lift.glb', max: 1024, quality: 86 },
+  { file: 'public/models/pit/race_fence.glb', max: 1024, quality: 86 },
+  { file: 'public/models/pit/starting_line.glb', max: 1024, quality: 88 },
+  { file: 'public/models/pit/engine_hoist_-_engine_crane.glb', max: 1024, quality: 88 },
+  { file: 'public/models/pit/mechanic_creeper.glb', max: 1024, quality: 88 },
+  { file: 'public/models/pit/car_engine.glb', max: 1024, quality: 88 },
+  { file: 'public/models/pit/tool_chest.glb', max: 512, quality: 88 },
+  { file: 'public/models/pit/car_elevator_free.glb', max: 1024, quality: 88 },
+  { file: 'public/models/pit/trolley_jack_lo_poly.glb', max: 512, quality: 88 },
 ];
 
 const argv = process.argv.slice(2);
@@ -61,7 +88,14 @@ const dump = argv.includes('--dump-textures')
   ? argv[argv.indexOf('--dump-textures') + 1] ?? 'artifacts/textures'
   : null;
 
-const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
+// Les modèles de l'atelier sont compressés en meshopt : sans le décodeur, la
+// lecture s'arrête sur `EXT_meshopt_compression` avant même les textures.
+// Le décodeur pour les lire, l'encodeur pour les réécrire : sans le second,
+// gltf-transform refuse d'écrire un tampon meshopt.
+await MeshoptEncoder.ready;
+const io = new NodeIO()
+  .registerExtensions(ALL_EXTENSIONS)
+  .registerDependencies({ 'meshopt.decoder': MeshoptDecoder, 'meshopt.encoder': MeshoptEncoder });
 
 const mb = (bytes) => `${(bytes / 1e6).toFixed(2)} Mo`;
 
@@ -163,8 +197,10 @@ for (const entry of MODELS.filter((model) => !only || model.file.includes(only))
   const final = counts();
   const removed = Object.keys(initial).filter((key) => initial[key] !== final[key]);
   const changed = textures.rewritten > 0 || removed.length > 0;
-  if (write && !changed) {
-    console.log(`${entry.file}\n  inchangé — non réécrit`);
+  // Rien à réencoder ni à élaguer : le fichier est déjà passé par ici. Le
+  // réécrire ne ferait que le faire grossir de l'échafaudage de sérialisation.
+  if (!changed) {
+    console.log(`${entry.file}\n  rien à faire — aucune texture à réencoder, rien à élaguer`);
     continue;
   }
 
@@ -193,6 +229,10 @@ for (const entry of MODELS.filter((model) => !only || model.file.includes(only))
       (removed.length ? `, ${removed.join('/')} en moins` : '') +
       ')',
   );
-  if (write) fs.renameSync(out, entry.file);
+  // La passe allège : un fichier qui grossit garde son original. C'est le cas
+  // des modèles dont le poids est de la géométrie meshopt, que réécrire
+  // recompresse moins bien qu'à l'export.
+  if (write && after < before) fs.renameSync(out, entry.file);
   else fs.rmSync(out, { force: true });
+  if (write && after >= before) console.log('  pas de gain — original conservé');
 }

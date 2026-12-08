@@ -16,6 +16,7 @@ import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { loadGlb, prefetchGlb } from './glbCache.ts';
 import { GROUP_WORLD } from '../physics/vehicle.ts';
 import { TRACK } from '../world/trackLayout.ts';
 import { DRIFT_PAD, SLALOM } from '../world/driftPad.ts';
@@ -182,6 +183,26 @@ export interface PitPropsSummary {
  * en avait besoin pour ne pas ressembler à une dalle vide.
  */
 const CLUTTER_FILE = 'clutter.glb';
+
+/**
+ * Les fichiers de l'atelier, une seule fois.
+ *
+ * L'atelier téléchargeait ses seize mégaoctets avec son propre `loadAsync`, en
+ * dehors du cache partagé : personne ne les voyait avancer dans la barre, et
+ * aucune autre carte n'en profitait. Ils passent maintenant par `glbCache`,
+ * comme les tours et la végétation.
+ */
+export function pitPropFiles(): string[] {
+  const urls = Object.values(PROPS).map((spec) => `${MODEL_ROOT}${PIT_DIR}${spec.file}`);
+  urls.push(`${MODEL_ROOT}${PIT_DIR}${CLUTTER_FILE}`);
+  urls.push(`${MODEL_ROOT}${PIT_DIR}finish_line.glb`);
+  return urls;
+}
+
+/** Commande l'atelier tôt, pour qu'il descende pendant le terrain. */
+export function prefetchPitProps(): void {
+  for (const url of pitPropFiles()) prefetchGlb(url);
+}
 
 interface ClutterSpec extends ModelSpec {
   /** Nom du nœud détaché dans `clutter.glb`. */
@@ -530,7 +551,7 @@ async function buildGantries(
   let models = 0;
   let colliders = 0;
   try {
-    const gltf = await loader.loadAsync(`${MODEL_ROOT}${PIT_DIR}finish_line.glb`);
+    const gltf = await loadGlb(loader, `${MODEL_ROOT}${PIT_DIR}finish_line.glb`);
     const root = gltf.scene;
     const size = normalize(root, { length: GANTRY_WIDTH });
     prepare(root, anisotropy);
@@ -622,8 +643,8 @@ export async function buildPitProps(
   const spots = placements();
   const names = Object.keys(PROPS) as PropName[];
   const results = await Promise.allSettled([
-    ...names.map((name) => loader.loadAsync(`${MODEL_ROOT}${PIT_DIR}${PROPS[name].file}`)),
-    loader.loadAsync(`${MODEL_ROOT}${PIT_DIR}${CLUTTER_FILE}`),
+    ...names.map((name) => loadGlb(loader, `${MODEL_ROOT}${PIT_DIR}${PROPS[name].file}`)),
+    loadGlb(loader, `${MODEL_ROOT}${PIT_DIR}${CLUTTER_FILE}`),
   ]);
 
   let meshes = 0;
