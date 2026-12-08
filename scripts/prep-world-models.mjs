@@ -7,7 +7,9 @@
  * Ce que la passe fait :
  *   - `dedupe` puis `prune` : doublons et primitives orphelines ;
  *   - textures ramenées sous `max` pixels de côté, encodées en WebP (le canal
- *     alpha est conservé : les planches d'herbe en dépendent) ;
+ *     alpha est conservé : les planches d'herbe en dépendent). Une texture déjà
+ *     en WebP sous le plafond est laissée telle quelle : relancer la passe ne
+ *     ré-encode rien, ne perd rien et ne réécrit pas le fichier ;
  *   - rien sur la géométrie. La quantification de `meshopt` (`KHR_mesh_quantization`)
  *     laisse des positions entières que le nœud déquantifie ; or `buildings.ts`
  *     et `vegetation.ts` appliquent eux-mêmes `matrixWorld` aux positions
@@ -68,6 +70,7 @@ async function compressTextures(document, max, quality, dumpDir, label) {
   let before = 0;
   let after = 0;
   let resized = 0;
+  let rewritten = 0;
   const textures = document.getRoot().listTextures();
   for (const texture of textures) {
     const image = texture.getImage();
@@ -76,6 +79,13 @@ async function compressTextures(document, max, quality, dumpDir, label) {
     const meta = await sharp(Buffer.from(image)).metadata();
     const width = meta.width ?? 0;
     const height = meta.height ?? 0;
+    // Déjà en WebP sous le plafond : la passe est finie pour cette texture. La
+    // ré-encoder une seconde fois ne gagnerait presque rien et coûterait une
+    // génération de qualité.
+    if (texture.getMimeType() === 'image/webp' && Math.max(width, height) <= max) {
+      after += image.byteLength;
+      continue;
+    }
     let pipeline = sharp(Buffer.from(image));
     const scale = Math.min(1, max / Math.max(width, height));
     if (scale < 1) {
@@ -98,11 +108,12 @@ async function compressTextures(document, max, quality, dumpDir, label) {
     if (encoded.byteLength < image.byteLength) {
       texture.setImage(new Uint8Array(encoded)).setMimeType('image/webp');
       after += encoded.byteLength;
+      rewritten++;
     } else {
       after += image.byteLength;
     }
   }
-  return { before, after, resized, count: textures.length };
+  return { before, after, resized, rewritten, count: textures.length };
 }
 
 for (const entry of MODELS.filter((model) => !only || model.file.includes(only))) {
@@ -119,26 +130,69 @@ for (const entry of MODELS.filter((model) => !only || model.file.includes(only))
     .flatMap((mesh) => mesh.listPrimitives())
     .reduce((sum, primitive) => {
       const indices = primitive.getIndices();
-      return sum + (indices ? indices.getCount() / 3 : 0);
+      // Une primitive non indexée a trois positions par triangle.
+      const vertices = primitive.getAttribute('POSITION')?.getCount() ?? 0;
+      return sum + (indices ? indices.getCount() / 3 : vertices / 3);
     }, 0);
+  // Ce que la passe a réellement retiré : c'est ce qui décide d'une réécriture.
+  const counts = () => ({
+    textures: document.getRoot().listTextures().length,
+    meshes: document.getRoot().listMeshes().length,
+    materials: document.getRoot().listMaterials().length,
+    nodes: document.getRoot().listNodes().length,
+  });
+  const initial = counts();
 
   await document.transform(dedup(), prune());
   if (entry.keep) {
     for (const node of document.getRoot().listNodes()) {
       if (node.getMesh() && !entry.keep.test(node.getName())) node.dispose();
     }
-    await document.transform(prune());
+    // `prune` ne descend qu'un étage à la fois : les nœuds, puis leurs
+    // maillages, puis leurs matériaux, puis leurs textures. Une seule passe
+    // laissait donc deux textures orphelines dans `grass.glb`.
+    for (let pass = 0; pass < 4; pass++) {
+      const previous = counts();
+      await document.transform(prune());
+      const next = counts();
+      if (Object.keys(previous).every((key) => previous[key] === next[key])) break;
+    }
   }
   const label = path.basename(entry.file, '.glb');
   const textures = await compressTextures(document, entry.max, entry.quality, dump, label);
+  const final = counts();
+  const removed = Object.keys(initial).filter((key) => initial[key] !== final[key]);
+  const changed = textures.rewritten > 0 || removed.length > 0;
+  if (write && !changed) {
+    console.log(`${entry.file}\n  inchangé — non réécrit`);
+    continue;
+  }
 
-  const out = write ? entry.file : path.join('/tmp', `dry-${path.basename(entry.file)}`);
+  // Écrit à côté puis renommé : un fichier interrompu ne laisse pas un GLB
+  // tronqué à la place de l'original. Le nom temporaire finit par `.glb`, sinon
+  // `io.write` choisit le format par l'extension et écrit un glTF JSON avec ses
+  // textures à côté — un fichier valide, mais plus un GLB.
+  const out = write ? `${entry.file}.tmp.glb` : path.join('/tmp', `dry-${path.basename(entry.file)}`);
   await io.write(out, document);
+  const magic = Buffer.alloc(4);
+  const handle = fs.openSync(out, 'r');
+  fs.readSync(handle, magic, 0, 4, 0);
+  fs.closeSync(handle);
+  if (magic.toString('ascii') !== 'glTF') {
+    fs.rmSync(out, { force: true });
+    console.error(`✗ ${entry.file} : sortie non binaire, rien n'a été réécrit`);
+    process.exitCode = 1;
+    continue;
+  }
   const after = fs.statSync(out).size;
   console.log(
     `${entry.file}\n  ${mb(before)} → ${mb(after)}  (−${Math.round((1 - after / before) * 100)} %)` +
       ` · ${Math.round(triangles)} triangles · ${textures.count} textures ` +
-      `(${mb(textures.before)} → ${mb(textures.after)}, ${textures.resized} redimensionnées)`,
+      `(${mb(textures.before)} → ${mb(textures.after)}, ${textures.resized} redimensionnées, ` +
+      `${textures.rewritten} réencodées` +
+      (removed.length ? `, ${removed.join('/')} en moins` : '') +
+      ')',
   );
-  if (!write) fs.rmSync(out, { force: true });
+  if (write) fs.renameSync(out, entry.file);
+  else fs.rmSync(out, { force: true });
 }
