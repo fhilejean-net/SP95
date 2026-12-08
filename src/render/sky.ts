@@ -7,11 +7,17 @@ import { Sky } from 'three/addons/objects/Sky.js';
  * ressemblait à une autre. Chaque preset règle le soleil, le ciel, l'ambiance,
  * le brouillard, la couleur de fond et surtout l'exposition du rendu.
  *
- * Les valeurs sont mesurées à l'écran : avec le tone mapping AgX, 0,75
- * d'exposition sous le plein soleil garde le ciel bleu et les carrosseries
- * claires détaillées, là où 0,90 délavait l'herbe et les panneaux. AgX rend
- * les mêmes scènes plus sombres qu'ACES à exposition égale — les valeurs
- * ci-dessous valent pour lui, pas pour ACES.
+ * Les valeurs sont mesurées à l'écran, avec le tone mapping AgX (les mêmes
+ * nombres vaudraient autre chose pour ACES). L'exposition est réglée pour que
+ * l'image garde la même luminosité d'un preset à l'autre ; c'est le **rapport**
+ * entre le soleil et le reste de l'éclairage qui décide de tout le reste.
+ *
+ * Ce rapport était trop faible : mesuré sur la même scène (vue de dessus de la
+ * voiture, Suzuka), éteindre le soleil ne changeait l'image que de 42/765, donc
+ * une ombre ne pouvait retirer que ces 5 % — invisible. Le soleil monte à 4,5
+ * et l'ambiance redescend un peu, l'exposition compense : même luminance
+ * moyenne de l'image (61 → 61 sur 255), mais le contraste de l'ombre passe de
+ * 17 à 40 sur 765. Les autres presets suivent le même rapport, à leur échelle.
  */
 export interface SkyPreset {
   id: string;
@@ -40,9 +46,9 @@ export interface SkyPreset {
 export const NIGHT_PRESET: SkyPreset = {
   id: 'nuit-col', label: 'Nuit en forêt', elevation: -8, azimuth: 142,
   turbidity: 5, rayleigh: 0.2, mieCoefficient: 0.004, mieDirectionalG: 0.78,
-  sunColor: 0x9cb6d5, sunIntensity: 0.08,
+  sunColor: 0x9cb6d5, sunIntensity: 0.14,
   hemisphereSky: 0x62758f, hemisphereGround: 0x1a201c, hemisphereIntensity: 0.25,
-  environmentIntensity: 0.06, exposure: 1.3,
+  environmentIntensity: 0.06, exposure: 1.26,
   fogColor: 0x0b1118, fogNear: 70, fogFar: 350, background: 0x090e15,
 };
 
@@ -57,12 +63,12 @@ export const SKY_PRESETS: SkyPreset[] = [
     mieCoefficient: 0.004,
     mieDirectionalG: 0.78,
     sunColor: 0xffdcae,
-    sunIntensity: 1.6,
+    sunIntensity: 4.5,
     hemisphereSky: 0x9fb8d6,
     hemisphereGround: 0x4a4538,
     hemisphereIntensity: 0.26,
-    environmentIntensity: 0.3,
-    exposure: 0.7,
+    environmentIntensity: 0.25,
+    exposure: 0.6,
     fogColor: 0xaebcc4,
     fogNear: 460,
     fogFar: 1950,
@@ -78,12 +84,12 @@ export const SKY_PRESETS: SkyPreset[] = [
     mieCoefficient: 0.008,
     mieDirectionalG: 0.82,
     sunColor: 0xffd2a2,
-    sunIntensity: 1.2,
+    sunIntensity: 3.4,
     hemisphereSky: 0xb2c2cf,
     hemisphereGround: 0x504b3e,
     hemisphereIntensity: 0.38,
-    environmentIntensity: 0.3,
-    exposure: 0.84,
+    environmentIntensity: 0.25,
+    exposure: 0.77,
     fogColor: 0xbfc8cc,
     fogNear: 240,
     fogFar: 1250,
@@ -98,13 +104,15 @@ export const SKY_PRESETS: SkyPreset[] = [
     rayleigh: 0.3,
     mieCoefficient: 0.09,
     mieDirectionalG: 0.6,
+    // Ciel couvert : le soleil reste voilé, c'est le principe du preset. Il
+    // monte quand même un peu, sinon ses ombres n'existent pas du tout.
     sunColor: 0xdfe3e6,
-    sunIntensity: 0.5,
+    sunIntensity: 0.8,
     hemisphereSky: 0xa7b6c4,
     hemisphereGround: 0x46463f,
     hemisphereIntensity: 0.62,
-    environmentIntensity: 0.42,
-    exposure: 0.88,
+    environmentIntensity: 0.38,
+    exposure: 0.84,
     fogColor: 0x9fa9b0,
     fogNear: 320,
     fogFar: 1500,
@@ -120,12 +128,12 @@ export const SKY_PRESETS: SkyPreset[] = [
     mieCoefficient: 0.003,
     mieDirectionalG: 0.76,
     sunColor: 0xfff3e0,
-    sunIntensity: 1.95,
+    sunIntensity: 5.5,
     hemisphereSky: 0xa8c4e6,
     hemisphereGround: 0x5a5544,
     hemisphereIntensity: 0.3,
-    environmentIntensity: 0.36,
-    exposure: 0.65,
+    environmentIntensity: 0.3,
+    exposure: 0.56,
     fogColor: 0xa9c0d2,
     fogNear: 520,
     fogFar: 2100,
@@ -245,9 +253,10 @@ export function createSky(
   // PCF échantillonne un disque de Vogel autour du texel : 1,6 texel de rayon
   // adoucit le contour de 6 cm sans le délayer.
   sun.shadow.radius = 1.6;
-  // 15 % de soleil passent sous l'ombre : les tribunes et les murs couvrent une
-  // bonne partie de la voie des stands à 20° de hauteur, et sans ce remplissage
-  // l'asphalte y tombait au noir. L'ombre garde son contour, pas son trou.
+  // 15 % de l'éclairage direct passent sous l'ombre : les tribunes et les murs
+  // couvrent une bonne partie de la voie des stands à 20° de hauteur, et sans ce
+  // remplissage l'asphalte y tombait au noir. L'ombre garde son contour, pas
+  // son trou.
   sun.shadow.intensity = 0.85;
   sun.shadow.camera.near = 1;
   sun.shadow.camera.far = 700;
