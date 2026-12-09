@@ -27,6 +27,7 @@ import {
   buildRoadMesh,
   buildRoadSurface,
   smoothRoadSurface,
+  trimLooseOnTrack,
   trimPhantoms,
   type RoadSurface,
 } from './roadSurface.ts';
@@ -630,6 +631,10 @@ export async function buildCircuit(
   );
   const apronQuery = createSurfaceQuery(roadApron);
   const roadQuery = createSurfaceQuery(road);
+  const looseTrimmed = trimLooseOnTrack(looseMeshes, roadQuery);
+  if (looseTrimmed > 0) {
+    console.log(`Circuit : ${looseTrimmed} triangles de gravier posés sur la piste retirés`);
+  }
   console.log(
     `Piste : ${road.triangles} triangles d'asphalte sur ${road.decks} maillages, pente max ` +
       `${road.maxGrade.toFixed(1)} %, ${road.dropped} faces non roulables écartées`,
@@ -666,6 +671,15 @@ export async function buildCircuit(
       // dans ce fichier) fait répéter la texture et bave d'un bord de tuile sur
       // l'autre — d'où des morceaux de piste qui n'ont pas l'air à leur place.
       // On épingle les textures des primitives dont les UV tiennent dans la case.
+      // Un logo est une plaque posée sur un fond (le panneau FUJI-TV sur le
+      // mur, par exemple). Les deux faces sont au même plan : le test de
+      // profondeur hésite et le panneau clignote. On pousse la plaque vers la
+      // caméra d'un fragment pour qu'elle gagne toujours.
+      if (/logo|fuji|sign|flag|banner|274|lgedge|digital|video/i.test(`${standard.name} ${standard.map?.name ?? ''}`)) {
+        standard.polygonOffset = true;
+        standard.polygonOffsetFactor = -2;
+        standard.polygonOffsetUnits = -2;
+      }
       const clamp = uvInTile(mesh);
       for (const key of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap']) {
         const texture = standard[key as 'map'];
@@ -1250,6 +1264,52 @@ export async function buildCircuit(
       offTrack.vertices[i + 1] = height;
     }
   }
+  // Les berges du pont passent au-dessus de la route basse : deux sommets au
+  // niveau de l'asphalte, un sept mètres plus haut. La face traverse la voie et
+  // la roue la lit comme un tremplin — c'est le saut sous le pont. On retire de
+  // la trame hors-piste les triangles dont un point tombe sur l'asphalte entre
+  // 8 cm et 3 m au-dessus : la dalle et les murs du pont restent dans le
+  // collider des structures. La trame d'asphalte, elle, couvre toujours la voie.
+  {
+    const kept: number[] = [];
+    let dropped = 0;
+    const vertices = offTrack.vertices;
+    for (let t = 0; t + 2 < offTrack.indices.length; t += 3) {
+      const ia = offTrack.indices[t];
+      const ib = offTrack.indices[t + 1];
+      const ic = offTrack.indices[t + 2];
+      const samples: [number, number, number][] = [
+        [vertices[ia * 3], vertices[ia * 3 + 1], vertices[ia * 3 + 2]],
+        [vertices[ib * 3], vertices[ib * 3 + 1], vertices[ib * 3 + 2]],
+        [vertices[ic * 3], vertices[ic * 3 + 1], vertices[ic * 3 + 2]],
+        [
+          (vertices[ia * 3] + vertices[ib * 3] + vertices[ic * 3]) / 3,
+          (vertices[ia * 3 + 1] + vertices[ib * 3 + 1] + vertices[ic * 3 + 1]) / 3,
+          (vertices[ia * 3 + 2] + vertices[ib * 3 + 2] + vertices[ic * 3 + 2]) / 3,
+        ],
+      ];
+      let blocked = false;
+      for (const [x, y, z] of samples) {
+        const level = roadQuery(x, z, y);
+        if (level === null) continue;
+        const lift = y - level;
+        if (lift > 0.08 && lift < 3) {
+          blocked = true;
+          break;
+        }
+      }
+      if (blocked) {
+        dropped++;
+        continue;
+      }
+      kept.push(ia, ib, ic);
+    }
+    if (dropped > 0) {
+      offTrack.indices = new Uint32Array(kept);
+      offTrack.triangles = kept.length / 3;
+      console.log(`Circuit : ${dropped} triangles de berge au-dessus de la piste retirés du sol`);
+    }
+  }
   const offTrackTriangles = appendFlatRoad(offTrack, GROUND_GROUP, VERGE_SEAM_DROP);
   console.log(
     `Circuit : sol hors piste ${offTrackTriangles} triangles d'herbe et de gravier ` +
@@ -1276,13 +1336,19 @@ export async function buildCircuit(
   asphaltMap.anisotropy = options.anisotropy;
   const trackMaterial = new THREE.MeshStandardMaterial({
     map: asphaltMap,
-    // Le grain de la couleur se voyait à peine à hauteur de pare-chocs. Le
-    // même carreau sert de bosse : la lumière rase des fins d'après-midi
-    // révèle l'asphalte au lieu d'un aplat noir.
-    bumpMap: asphaltMap,
-    bumpScale: 0.02,
-    roughness: 0.91,
+    // Le même carreau servait de carte de bosse. À lumière rasante, le reflet
+    // spéculaire des cailloux formait une bande blanche de plusieurs mètres qui
+    // se lisait comme une plaque de béton posée sur la piste. L'asphalte reste
+    // mat : pas de bosse, rugosité 1, aucun reflet d'environnement.
+    roughness: 1,
     metalness: 0,
+    envMapIntensity: 0,
+    // La piste est la surface la plus haute : un léger décalage de profondeur
+    // évite qu'un sol coplanaire (herbe tassée, gravier) clignote au travers à
+    // distance, quand la précision du tampon de profondeur ne sépare plus 2 cm.
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
     // Le relevé de Suzuka est double face et plusieurs tuiles de route ont
     // leur sens de triangle retourné. En simple face, la piste disparaissait
     // purement et simplement : on voyait le dessous noir du décor à travers.

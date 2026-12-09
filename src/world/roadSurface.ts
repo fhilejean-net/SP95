@@ -641,6 +641,67 @@ export interface TrimmedMesh {
 }
 
 /**
+ * Retire des maillages de gravier et de sable les triangles qui reposent sur
+ * l'asphalte.
+ *
+ * Le relevé pose quelques plaques de gravier à la cote exacte de la piste : à
+ * l'écran, elles se lisent comme des taches de béton clair sur le bitume, et la
+ * roue les prend pour le sol. On les enlève du rendu **et** de la trame
+ * hors-piste (la géométrie est partagée par les deux). Un triangle n'est retiré
+ * que si un de ses points tombe sur l'asphalte, à moins de 60 cm au-dessus :
+ * les bacs à gravier voisins restent intacts.
+ */
+export function trimLooseOnTrack(meshes: THREE.Mesh[], query: RoadQuery): number {
+  let removed = 0;
+  const a = new THREE.Vector3();
+  const b = new THREE.Vector3();
+  const c = new THREE.Vector3();
+  for (const mesh of meshes) {
+    mesh.updateWorldMatrix(true, false);
+    const geometry = mesh.geometry;
+    const positions = geometry.attributes.position;
+    const index = geometry.index;
+    if (!positions) continue;
+    const count = index ? index.count : positions.count;
+    const kept: number[] = [];
+    let cut = 0;
+    for (let i = 0; i + 2 < count; i += 3) {
+      const ia = index ? index.getX(i) : i;
+      const ib = index ? index.getX(i + 1) : i + 1;
+      const ic = index ? index.getX(i + 2) : i + 2;
+      a.fromBufferAttribute(positions, ia).applyMatrix4(mesh.matrixWorld);
+      b.fromBufferAttribute(positions, ib).applyMatrix4(mesh.matrixWorld);
+      c.fromBufferAttribute(positions, ic).applyMatrix4(mesh.matrixWorld);
+      const samples: [number, number, number][] = [
+        [a.x, a.y, a.z],
+        [b.x, b.y, b.z],
+        [c.x, c.y, c.z],
+        [(a.x + b.x + c.x) / 3, (a.y + b.y + c.y) / 3, (a.z + b.z + c.z) / 3],
+      ];
+      let onTrack = false;
+      for (const [x, y, z] of samples) {
+        const level = query(x, z, y);
+        if (level === null) continue;
+        const lift = y - level;
+        if (lift > -0.05 && lift < 0.6) {
+          onTrack = true;
+          break;
+        }
+      }
+      if (onTrack) {
+        cut++;
+        continue;
+      }
+      kept.push(ia, ib, ic);
+    }
+    if (cut === 0) continue;
+    geometry.setIndex(kept);
+    removed += cut;
+  }
+  return removed;
+}
+
+/**
  * Retire du décor les triangles qui se dressent **sur** la piste.
  *
  * Le bloc sans texture sous le pont n'est pas une primitive à part : c'est un
