@@ -143,6 +143,13 @@ const OVERLAY_MATERIALS = /^(groove|skidmark)/i;
  */
 const HIDDEN_PRIMITIVES = new Set([
   'towerdisplay2',
+  // Boîtes de repérage de l'export : leur texture `node` est une planche
+  // d'étiquettes (« TOP », « FRONTAL », sens interdit), pas une matière. Le
+  // joueur voyait des cubes gris sous le pont et des « TOP » dans les gradins
+  // et derrière les barrières ; l'un d'eux, haut de deux mètres au milieu de la
+  // route basse, envoyait la caisse dans les airs. Retirées du rendu et du
+  // collider.
+  'NODE.001',
   ...Array.from({ length: 11 }, (_, index) => `BOX${String(index + 1).padStart(2, '0')}`),
   // Bande noire à plat sur la voie des stands. Le relevé au pixel a montré que
   // c'est `line4`, posé 7 cm au-dessus de l'asphalte, qui la dessine ; les
@@ -632,7 +639,7 @@ export async function buildCircuit(
       `${road.maxGrade.toFixed(1)} %, ${road.dropped} faces non roulables écartées`,
   );
   if (hiddenPrimitives.length) {
-    console.log(`Circuit : primitives sans texture retirées (${hiddenPrimitives.join(', ')})`);
+    console.log(`Circuit : primitives de repérage retirées (${hiddenPrimitives.join(', ')})`);
   }
 
   // Tous les maillages passent par ici : le décor (murs, gradins, panneaux) a les
