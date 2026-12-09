@@ -135,20 +135,16 @@ const OVERLAY_IMAGES = /^(groove00|skidslong|tyres_add)/;
  */
 const OVERLAY_MATERIALS = /^(groove|skidmark)/i;
 /**
- * Primitives que le fichier habille d'une texture de panneau stop ou laisse
- * sans la moindre image et qui se lisent comme des blocs défectueux posés au
- * bord de la piste — le bloc du panneau stop sous le pont, et les coffres de
- * support de la même famille. Masquées, elles sortent du rendu **et** du
- * collider.
+ * Primitives que le fichier laisse sans image ou qui portent une texture de
+ * repérage — planche d'étiquettes `node`, panneau stop, bande `line4` — et qui
+ * se lisent comme des blocs défectueux posés dans le décor ou sur la piste.
+ * Masquées, elles sortent du rendu **et** du collider.
  */
 const HIDDEN_PRIMITIVES = new Set([
   'towerdisplay2',
-  // Boîtes de repérage de l'export : leur texture `node` est une planche
-  // d'étiquettes (« TOP », « FRONTAL », sens interdit), pas une matière. Le
-  // joueur voyait des cubes gris sous le pont et des « TOP » dans les gradins
-  // et derrière les barrières ; l'un d'eux, haut de deux mètres au milieu de la
-  // route basse, envoyait la caisse dans les airs. Retirées du rendu et du
-  // collider.
+  // Planche d'étiquettes de l'export (« TOP », « FRONTAL », sens interdit) :
+  // de simples cubes de repérage, dont un de deux mètres au milieu de la route
+  // sous le pont, qui envoyait la caisse dans les airs. Hors rendu et collider.
   'NODE.001',
   ...Array.from({ length: 11 }, (_, index) => `BOX${String(index + 1).padStart(2, '0')}`),
   // Bande noire à plat sur la voie des stands. Le relevé au pixel a montré que
@@ -491,7 +487,7 @@ export async function buildCircuit(
   const looseMeshes: THREE.Mesh[] = [];
   /** Décors à plat masqués : hors rendu, hors collider, hors cote du sol. */
   const overlayMeshes: THREE.Mesh[] = [];
-  /** Primitives sans texture retirées (le bloc sous le pont). */
+  /** Primitives de repérage ou sans texture retirées (bloc sous le pont, boîtes NODE). */
   const hiddenPrimitives: string[] = [];
   let plateTop = -Infinity;
   let plateBottom = Infinity;
@@ -639,7 +635,7 @@ export async function buildCircuit(
       `${road.maxGrade.toFixed(1)} %, ${road.dropped} faces non roulables écartées`,
   );
   if (hiddenPrimitives.length) {
-    console.log(`Circuit : primitives de repérage retirées (${hiddenPrimitives.join(', ')})`);
+    console.log(`Circuit : primitives défectueuses retirées (${hiddenPrimitives.join(', ')})`);
   }
 
   // Tous les maillages passent par ici : le décor (murs, gradins, panneaux) a les
