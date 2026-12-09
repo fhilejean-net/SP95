@@ -147,6 +147,34 @@ test('manual gearbox holds a gear and shifts only on request', () => {
   assert.equal(box.gear, 1, 'manual box should not select reverse from the brake');
 });
 
+test('automatic gearbox accepts a paddle shift, holds it, then resumes', () => {
+  const box = new Drivetrain();
+  // 5e à 55 m/s : le 4e rapport est encore sous le rupteur, mais l'automatique
+  // voudrait déjà remonter. Le rétrogradage demandé doit tenir, puis la boîte
+  // reprendre la main seule.
+  box.gear = 5;
+  box.shiftTimer = 0;
+  assert.equal(box.shiftDown(55), true);
+  assert.equal(box.gear, 4);
+  for (let i = 0; i < 120 * 2; i++) box.update(TICK, 0, 0.2, 0, 55, 55);
+  assert.equal(box.gear, 4, 'the paddle-selected gear must hold');
+  for (let i = 0; i < 120 * 1.4; i++) box.update(TICK, 0, 0.2, 0, 55, 55);
+  assert.equal(box.gear, 5, 'the automatic must resume after the hold');
+
+  // En auto, un appui vers le haut passe aussi le rapport demandé.
+  const up = new Drivetrain();
+  up.shiftTimer = 0;
+  assert.equal(up.shiftUp(), true);
+  assert.equal(up.gear, 2);
+
+  // En auto, un appui vers le bas au premier rapport ne passe pas R : la
+  // marche arrière reste au frein, comme avant.
+  const auto = new Drivetrain();
+  auto.shiftTimer = 0;
+  assert.equal(auto.shiftDown(0), false);
+  assert.equal(auto.gear, 1);
+});
+
 test('rear-wheel-drive car accelerates, tracks straight and stops', async () => {
   const world = await makeWorld();
   const car = new Vehicle(world, { x: 0, y: 0.9, z: 0, heading: 0 });

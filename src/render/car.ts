@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { ledDotsTexture } from './ledTexture.ts';
 
 interface Section {
   z: number;
@@ -232,6 +233,7 @@ export function createCar(paint = PAINT_COLOR): CarVisual {
       color: 0x4a0308,
       emissive: 0xd81020,
       emissiveIntensity: 0.6,
+      emissiveMap: ledDotsTexture(),
       roughness: 0.32,
     });
     const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.1, 0.06), brakeMat);
@@ -244,6 +246,7 @@ export function createCar(paint = PAINT_COLOR): CarVisual {
     color: 0x777777,
     emissive: 0xffffff,
     emissiveIntensity: 0,
+    emissiveMap: ledDotsTexture(),
     roughness: 0.4,
   });
   const reverseLight = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.06, 0.05), reverseMat);
@@ -340,9 +343,30 @@ export function updateCarVisual(
   }
 
   for (const lamp of visual.brakeLights) {
-    const mat = lamp.material as THREE.MeshStandardMaterial;
-    mat.emissiveIntensity = braking ? 2.4 : 0.55;
+    const mat = lamp.material as THREE.Material & {
+      emissiveIntensity?: number;
+      uniforms?: { uOpacity?: { value: number } };
+    };
+    if ((mat as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
+      (mat as THREE.MeshStandardMaterial).emissiveIntensity = braking ? 2.4 : 0.55;
+    } else if (mat.uniforms?.uOpacity) {
+      // Optique unie : la trame LED est dans le shader, pas dans une texture.
+      mat.uniforms.uOpacity.value = braking ? 0.95 : 0.38;
+    } else {
+      // Le feu lu sur le modèle est un voile rouge transparent : son opacité
+      // fait varier l'intensité sans toucher à la peinture de l'optique.
+      mat.opacity = braking ? 0.95 : 0.38;
+    }
   }
-  const reverseMat = visual.reverseLight.material as THREE.MeshStandardMaterial;
-  reverseMat.emissiveIntensity = reversing ? 1.6 : 0;
+  const reverseMat = visual.reverseLight.material as THREE.Material & {
+    emissiveIntensity?: number;
+    uniforms?: { uOpacity?: { value: number } };
+  };
+  if ((reverseMat as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
+    (reverseMat as THREE.MeshStandardMaterial).emissiveIntensity = reversing ? 1.6 : 0;
+  } else if (reverseMat.uniforms?.uOpacity) {
+    reverseMat.uniforms.uOpacity.value = reversing ? 0.9 : 0;
+  } else {
+    reverseMat.opacity = reversing ? 0.9 : 0;
+  }
 }

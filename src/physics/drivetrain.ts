@@ -40,6 +40,12 @@ const LIMITER_CYCLE = 0.14;
 const LIMITER_CUT = 0.055;
 /** Minimum time in a gear before the next shift: stops hunting. */
 const MIN_GEAR_TIME = 0.45;
+/**
+ * Durée pendant laquelle un rapport demandé au levier reste engagé en boîte
+ * automatique : le temps que le pilote sente son passage, puis l'automatique
+ * reprend la main. C'est le comportement des palettes d'une DSG.
+ */
+export const AUTO_OVERRIDE_SECONDS = 3;
 
 /** Naturally aspirated style torque curve: broad mid-range, soft at redline. */
 export function torqueAtRpm(rpm: number, config: DrivetrainConfig = SPORT_DRIVETRAIN): number {
@@ -73,6 +79,12 @@ export class Drivetrain {
   private reverseHold = 0;
   private gearTimer = 0;
   private limiterPhase = 0;
+  /**
+   * Compte à rebours du mode « palettes » en automatique. À zéro, la boîte
+   * reprend ses passages toute seule ; tant qu'il tourne, elle tient le
+   * rapport demandé par le pilote.
+   */
+  private autoOverride = 0;
 
   readonly config: DrivetrainConfig;
 
@@ -92,6 +104,7 @@ export class Drivetrain {
     this.reverseHold = 0;
     this.gearTimer = 0;
     this.limiterPhase = 0;
+    this.autoOverride = 0;
   }
 
   /** Passe la boîte en manuel ou en automatique sans changer de rapport. */
@@ -99,14 +112,21 @@ export class Drivetrain {
     this.manual = on;
     this.shiftTimer = 0;
     this.gearTimer = 0;
+    this.autoOverride = 0;
+  }
+
+  /** Un rapport demandé par le pilote tient quelques secondes en auto. */
+  private holdAutoGear(): void {
+    if (!this.manual) this.autoOverride = AUTO_OVERRIDE_SECONDS;
   }
 
   /**
-   * Monte un rapport. En manuel seulement : sur une boîte automatique, le
-   * levier ne doit pas court-circuiter la logique de passage.
+   * Monte un rapport. En manuel, le pilote garde la main. En automatique, le
+   * passage est accepté puis tenu quelques secondes : la boîte reprend ensuite
+   * ses passages toute seule, comme les palettes d'une DSG.
    */
   shiftUp(): boolean {
-    if (!this.manual || this.shiftTimer > 0) return false;
+    if (this.shiftTimer > 0) return false;
     if (this.gear < 1) {
       this.gear = 1;
     } else if (this.gear < this.config.ratios.length) {
@@ -116,6 +136,7 @@ export class Drivetrain {
     }
     this.shiftTimer = 0.14;
     this.gearTimer = 0;
+    this.holdAutoGear();
     return true;
   }
 
@@ -123,12 +144,15 @@ export class Drivetrain {
    * Descend un rapport, avec la protection du surrégime : un rapport trop
    * court à cette vitesse ferait tourner le moteur au-delà de la zone rouge.
    * La vitesse est celle de la caisse, pas celle des roues qui patinent.
+   * En automatique, un appui tient le rapport quelques secondes sans quitter
+   * le mode auto ; la marche arrière reste au frein, pas au levier.
    */
   shiftDown(speedMs: number): boolean {
-    if (!this.manual || this.shiftTimer > 0) return false;
+    if (this.shiftTimer > 0) return false;
     if (this.gear === 1) {
-      // En manuel, la marche arrière se passe au levier : F à l'arrêt. Elle
-      // n'est pas choisie par le frein comme sur une boîte automatique.
+      // En manuel, la marche arrière se passe au levier : F à l'arrêt. En auto
+      // elle reste au frein, sinon un rétrogradage à l'arrêt engagerait R.
+      if (!this.manual) return false;
       if (this.config.allowReverse === false || Math.abs(speedMs) > 0.8) return false;
       this.gear = -1;
       this.shiftTimer = 0.14;
@@ -144,6 +168,7 @@ export class Drivetrain {
     this.gear = lower;
     this.shiftTimer = 0.14;
     this.gearTimer = 0;
+    this.holdAutoGear();
     return true;
   }
 
@@ -167,6 +192,9 @@ export class Drivetrain {
     const cfg = this.config;
     this.shiftTimer = Math.max(0, this.shiftTimer - dt);
     this.gearTimer += dt;
+    this.autoOverride = Math.max(0, this.autoOverride - dt);
+    // Passages tenus à la main en automatique : l'automatique se tait encore.
+    const autoHold = !this.manual && this.autoOverride > 0;
     // What the gearbox shifts on: the road speed of the chassis, the way a real
     // box reads its output shaft, not the driven wheels. Using the wheels was a
     // trap: a spinning rear tyre during a launch or a drift reads double the
@@ -178,9 +206,10 @@ export class Drivetrain {
     // Reverse is a gear you engage at a standstill, like holding the pedal on an
     // automatic: it never engages while the car is still rolling.
     if (this.gear > 0) {
-      if (cfg.allowReverse === false || this.manual) {
+      if (cfg.allowReverse === false || this.manual || autoHold) {
         // En manuel, le frein ne choisit jamais un rapport : R se passe au
-        // levier (F à l'arrêt).
+        // levier (F à l'arrêt). Pendant un passage tenu en auto, le frein ne
+        // doit pas non plus changer de rapport sous le pied du pilote.
         this.reverseHold = 0;
       } else if (Math.abs(speedMs) < 0.9 && brake > 0.35 && throttle < 0.12) {
         this.reverseHold += dt;
@@ -204,10 +233,11 @@ export class Drivetrain {
       }
     }
 
-    if (!this.manual && this.gear > 1 && Math.abs(speedMs) < 1.2) {
+    if (!this.manual && !autoHold && this.gear > 1 && Math.abs(speedMs) < 1.2) {
       // Rolling to a stop: fall back to first, no shift delay needed. En
-      // manuel, ce choix appartient au pilote : sinon le passage en seconde
-      // demandé à basse vitesse était annulé à l'image suivante.
+      // manuel ou pendant un passage tenu, ce choix appartient au pilote :
+      // sinon le passage en seconde demandé à basse vitesse était annulé à
+      // l'image suivante.
       this.gear = 1;
       this.gearTimer = 0;
     }
@@ -242,7 +272,7 @@ export class Drivetrain {
     // reflected inertia through first gear while the car pulls away.
     const clutchSlip = Math.min(1, Math.max(0, (launchRpm - gearedRpm) / 900));
 
-    if (!this.manual && this.shiftTimer <= 0 && this.gear > 0 && this.gearTimer > MIN_GEAR_TIME) {
+    if (!this.manual && !autoHold && this.shiftTimer <= 0 && this.gear > 0 && this.gearTimer > MIN_GEAR_TIME) {
       const rolling = groundSpeed > 2.5;
       // What the engine would turn at this road speed in this gear. Shifting on
       // the driven-wheel rpm let a spinning rear tyre -- a launch, a burnout, a
@@ -261,6 +291,21 @@ export class Drivetrain {
         this.shiftTimer = 0.14;
         this.gearTimer = 0;
       }
+    }
+
+    // Une boîte automatique qui tient un rapport protège quand même le moteur
+    // s'il arrive au rupteur : elle monte d'un cran sans rendre la main.
+    if (
+      autoHold &&
+      this.shiftTimer <= 0 &&
+      this.gear > 0 &&
+      this.gear < cfg.ratios.length &&
+      groundSpeed > 2.5 &&
+      roadRpm > cfg.redlineRpm - 120
+    ) {
+      this.gear += 1;
+      this.shiftTimer = 0.16;
+      this.gearTimer = 0;
     }
 
     const effectiveThrottle = this.gear === -1 ? brake : throttle;

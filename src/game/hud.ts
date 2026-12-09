@@ -12,6 +12,7 @@ import {
 } from '../world/layout.ts';
 import { Race, type RaceSnapshot } from './race.ts';
 import { formatDelta, formatSector, type SectorSnapshot } from './sectors.ts';
+import type { GearKeys } from '../core/input.ts';
 
 export type GameMode = 'menu' | 'free' | 'race';
 
@@ -58,8 +59,13 @@ export class Hud {
   private tcsChip = el('tcs-chip');
   private absChip = el('abs-chip');
   private gearModeChip = el('gear-mode-chip');
+  private gearKeysChip = el('gear-keys-chip');
   private gearUp = el('gear-up');
   private gearDown = el('gear-down');
+  /** Rôle des flèches : passages de boîte ou conduite. */
+  private gearKeys: GearKeys = 'arrows';
+  /** Véhicule courant : l'aide dépend de la boîte et de la moto. */
+  private vehicle: 'car' | 'bike' = 'car';
   private wheelieChip = el('wheelie-chip');
   private hint = el('hint');
   private speedValue = el('speed-value');
@@ -356,6 +362,7 @@ export class Hud {
    * wheelies, and the two panels never show at once.
    */
   setVehicle(kind: 'car' | 'bike'): void {
+    this.vehicle = kind;
     const bike = kind === 'bike';
     this.driftWrap.classList.toggle('hidden', bike);
     this.stuntWrap.classList.toggle('hidden', !bike);
@@ -367,9 +374,7 @@ export class Hud {
     // Les trois modes de conduite sont des réglages de voiture : sur la moto,
     // le bandeau disparaît avec les autres commandes de caisse.
     document.getElementById('drive-modes')?.classList.toggle('hidden', bike);
-    this.hint.textContent = bike
-      ? 'Espace tenu = wheelie · gaz pour monter · E/F vitesse · J auto/manuel · S frein · C caméra · Échap menu'
-      : 'ZQSD conduire · E/F vitesse · J auto/manuel · Espace frein à main · T antipatinage · Souris caméra · Échap menu';
+    this.refreshHint();
     // On a bike the handbrake button has nothing to pull: it becomes the
     // one-touch wheelie, right where the thumb already is.
     const touch = document.getElementById('touch-handbrake');
@@ -423,11 +428,39 @@ export class Hud {
   setGearMode(manual: boolean): void {
     this.gearModeChip.textContent = manual ? 'MANUEL' : 'AUTO';
     this.gearModeChip.classList.toggle('manual', manual);
+    const shiftKeys = this.gearKeys === 'arrows' ? '↑ / ↓' : 'E / F';
     this.gearModeChip.title = manual
-      ? 'Boîte manuelle — E / F pour monter et descendre, F à l’arrêt pour la marche arrière, J pour revenir en auto'
-      : 'Boîte automatique — J pour passer en manuel';
-    this.gearUp.classList.toggle('hidden', !manual);
-    this.gearDown.classList.toggle('hidden', !manual);
+      ? `Boîte manuelle — ${shiftKeys} pour monter et descendre, ${this.gearKeys === 'arrows' ? '↓' : 'F'} à l’arrêt pour la marche arrière, J pour revenir en auto`
+      : `Boîte automatique — ${shiftKeys} passent un rapport puis la boîte reprend la main, J pour passer en manuel`;
+    // Les palettes restent visibles en auto : elles y tiennent le rapport
+    // quelques secondes, comme sur une DSG.
+    this.gearUp.classList.remove('hidden');
+    this.gearDown.classList.remove('hidden');
+  }
+
+  /** Change le jeu de touches de boîte et le rappelle dans l'aide. */
+  setGearKeys(mode: GearKeys): void {
+    this.gearKeys = mode;
+    this.gearKeysChip.textContent = mode === 'arrows' ? '↑↓' : 'E F';
+    this.gearKeysChip.title =
+      mode === 'arrows'
+        ? 'Boîte sur ↑ / ↓ — cliquer pour conduire aux flèches et passer les rapports avec E / F'
+        : 'Boîte sur E / F — cliquer pour passer les rapports avec ↑ / ↓';
+    this.refreshHint();
+  }
+
+  /**
+   * Une seule source pour l'aide : le véhicule et le jeu de touches de boîte.
+   * Sans cela, changer de véhicule réécrivait l'aide avec E / F.
+   */
+  private refreshHint(): void {
+    const shift = this.gearKeys === 'arrows' ? '↑/↓ vitesse (E/F aussi)' : 'E/F vitesse';
+    this.hint.textContent =
+      this.vehicle === 'bike'
+        ? `Espace tenu = wheelie · gaz pour monter · ${shift} · J auto/manuel · S frein · C caméra · Échap menu`
+        : this.gearKeys === 'arrows'
+          ? `ZQSD conduire · ${shift} · J auto/manuel · C caméra · T antipatinage · B ABS · G route mouillée · V replay · X rembobiner · Souris autour du véhicule · Échap menu`
+          : `ZQSD / Flèches conduire · ${shift} · J auto/manuel · C caméra · T antipatinage · B ABS · G route mouillée · V replay · X rembobiner · Souris autour du véhicule · Échap menu`;
   }
 
   /** The assist is on unless the driver turned it off: the chip shows both. */

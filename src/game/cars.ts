@@ -1,6 +1,24 @@
 import { STOCK_SPEC, type VehicleSpec } from '../physics/vehicle.ts';
 
 /**
+ * Comment lire les feux arrière sur un modèle. Chaque voiture a été scannée :
+ * certaines portent une matière d'optique, d'autres peignent le feu dans la
+ * texture de carrosserie, et quelques-unes n'en dessinent aucun.
+ */
+export interface RearLampConfig {
+  /** Matière d'optique, pixels rouges de la peinture, ou plaques de secours. */
+  mode: 'material' | 'paint' | 'plates';
+  /** Noms de matières à lire en mode `material` (insensible à la casse). */
+  materials?: string[];
+  /** Part de la largeur centrale à laisser éteinte (0..1), feux séparés. */
+  centerGap?: number;
+  /** Bande verticale des optiques, en fraction de la hauteur (0 = bas). */
+  band?: [number, number];
+  /** Plaques mesurées à la main, en fractions de la boîte du modèle. */
+  plates?: { x: number; y: number; width: number; height: number }[];
+}
+
+/**
  * The three cars in the garage. Every one carries its own physics spec: the
  * dimensions come from the model (wheel centres), so the wheels the renderer
  * draws sit exactly on the contact patches the tire model uses.
@@ -16,6 +34,8 @@ export interface CarDef {
   yaw: number;
   /** One line of provenance, shown in the picker. */
   origin?: string;
+  /** Lecture des feux arrière, mesurée sur ce GLB. */
+  rearLamps?: RearLampConfig;
   /**
    * Moyeux des roues dans le repère du modèle **après** le `yaw` de la voiture,
    * en unités du modèle — celui dans lequel `buildFallbackCar` pose les roues.
@@ -66,6 +86,9 @@ export const CARS: CarDef[] = [
     detail: 'V12 6,5 L · 690 Nm · intégrale',
     model: 'models/vehicles/aventador.glb',
     yaw: Math.PI,
+    // Les Y sont peints dans la texture de carrosserie, pas dans une matière
+    // d'optique.
+    rearLamps: { mode: 'paint' },
     spec: {
       ...STOCK_SPEC,
       name: 'Aventador',
@@ -104,6 +127,9 @@ export const CARS: CarDef[] = [
     detail: '13B birotor turbo · 300 Nm · propulsion',
     model: 'models/vehicles/rx7.glb',
     yaw: Math.PI,
+    // Les optiques sont dans la texture du corps ; le feu stop central a sa
+    // propre matière, mais les feux principaux sont peints.
+    rearLamps: { mode: 'paint' },
     spec: {
       ...STOCK_SPEC,
       name: 'RX-7',
@@ -143,6 +169,7 @@ export const CARS: CarDef[] = [
     detail: '1,6 L turbo · 420 Nm · châssis rallye',
     model: 'models/vehicles/i20n.glb',
     yaw: 0,
+    rearLamps: { mode: 'material', materials: ['illum__env_4_spec_trans'] },
     spec: {
       ...STOCK_SPEC,
       name: 'i20 N',
@@ -183,6 +210,9 @@ export const CARS: CarDef[] = [
     origin: 'vecarz.com',
     model: 'models/vehicles/GT40/ford_gt40_2005__www.vecarz.com.glb',
     yaw: Math.PI,
+    // Les quatre optiques rondes sont les lentilles rouges ; la matière
+    // tail_light couvre aussi le bandeau central, qui ne doit pas s'allumer.
+    rearLamps: { mode: 'material', materials: ['detail_glass_red'] },
     spec: {
       ...STOCK_SPEC,
       name: 'Ford GT',
@@ -220,6 +250,9 @@ export const CARS: CarDef[] = [
     detail: 'Flat-6 3,0 L turbo · 400 Nm · propulsion',
     model: 'models/vehicles/911/free_1975_porsche_911_930_turbo.glb',
     yaw: Math.PI,
+    // Une seule matière couvre les feux et le réflecteur central : on garde
+    // les deux tiers extérieurs, là où sont les vrais feux.
+    rearLamps: { mode: 'material', materials: ['930_lights'], centerGap: 0.3 },
     spec: {
       ...STOCK_SPEC,
       name: '911 Turbo',
@@ -262,6 +295,9 @@ export const CARS: CarDef[] = [
     model:
       'models/vehicles/trueno/1985_toyota_sprinter_trueno_ae86_project_d.glb',
     yaw: Math.PI,
+    // Les optiques nommées « Lights » portent les quatre feux ; le bandeau
+    // central de la malle ne doit pas s'allumer.
+    rearLamps: { mode: 'material', materials: ['MAT_Lights_093'], centerGap: 0.24 },
     spec: {
       ...STOCK_SPEC,
       name: 'AE86',
@@ -299,6 +335,8 @@ export const CARS: CarDef[] = [
     detail: '2,0 L VTEC turbo · 400 Nm · traction',
     model: 'models/vehicles/fk8/2018_honda_civic_type_r_varis_fk8_vaho-17.glb',
     yaw: Math.PI,
+    // Les prises d'air basses sont des réflecteurs, pas des stops.
+    rearLamps: { mode: 'material', materials: ['RED_GLASS', 'LightA'], band: [0.36, 0.94] },
     spec: {
       ...STOCK_SPEC,
       name: 'Type R',
@@ -337,6 +375,7 @@ export const CARS: CarDef[] = [
     detail: '1,6 L turbo · 370 Nm · GR-Four',
     model: 'models/vehicles/yaris/2021_toyota_gr_yaris.glb',
     yaw: Math.PI,
+    rearLamps: { mode: 'material', materials: ['red_glass3'] },
     spec: {
       ...STOCK_SPEC,
       name: 'GR Yaris',
@@ -375,6 +414,7 @@ export const CARS: CarDef[] = [
     origin: 'ABT 2022',
     model: 'models/vehicles/RS7/2022_abt_audi_rs7-r.glb',
     yaw: Math.PI,
+    rearLamps: { mode: 'material', materials: ['ared_glass'] },
     spec: {
       ...STOCK_SPEC,
       name: 'RS7 ABT',
@@ -413,6 +453,8 @@ export const CARS: CarDef[] = [
     origin: 'Project Evo 2022',
     model: 'models/vehicles/apollo/2022_apollo_project_evo.glb',
     yaw: Math.PI,
+    // Les optiques sont les fines lignes rouges en X de la matière « Adetails ».
+    rearLamps: { mode: 'material', materials: ['Adetails'] },
     spec: {
       ...STOCK_SPEC,
       name: 'Apollo IE',
@@ -452,6 +494,12 @@ export const CARS: CarDef[] = [
     // Ré-exporté depuis le GLB fourni sans simplification (102 081 triangles,
     // comme l'original) et avec ses textures 4096 en WebP q92 : 23,4 → 13,5 Mo.
     model: 'models/vehicles/f1_mclaren_mcl35m_opt.glb',
+    // Une F1 n'a pas de feu stop : un seul feu de pluie rouge, au centre de
+    // la structure arrière. La plaque est mesurée sur la vue de dos.
+    rearLamps: {
+      mode: 'plates',
+      plates: [{ x: 0.5, y: 0.38, width: 0.06, height: 0.05 }],
+    },
     // Le nez du modèle pointe vers +Z : sans la demi-tour, la voiture roulait
     // en marche arrière et les roues avant du jeu tombaient sur les arrières
     // du modèle (elles braquaient donc du mauvais côté).
@@ -503,6 +551,7 @@ export const CARS: CarDef[] = [
     origin: 'Fast & Furious · 1994',
     // Ré-exporté sans simplification (220 583 triangles) : 15,1 → 11,7 Mo.
     model: 'models/vehicles/supra_opt.glb',
+    rearLamps: { mode: 'material', materials: ['red_glass'] },
     // Le pack Sketchfab est authoré nez vers +Z, comme la F1.
     yaw: Math.PI,
     spec: {
@@ -544,6 +593,8 @@ export const CARS: CarDef[] = [
     // Ré-exporté sans simplification (212 953 triangles) : 13,1 → 9,9 Mo.
     model: 'models/vehicles/rx7_veilside_opt.glb',
     yaw: Math.PI,
+    // Les rectangles bas du pare-chocs sont des réflecteurs, pas des stops.
+    rearLamps: { mode: 'material', materials: ['red_glass'], band: [0.42, 0.94] },
     spec: {
       ...STOCK_SPEC,
       name: 'RX-7 Veilside',
@@ -583,6 +634,9 @@ export const CARS: CarDef[] = [
     // Ré-exporté sans simplification (266 060 triangles) : 15,9 → 12,0 Mo.
     model: 'models/vehicles/skyline_r34_opt.glb',
     yaw: Math.PI,
+    // Les quatre feux ronds : le rouge est le stop, l'ambre le clignotant.
+    // Le petit rectangle rouge du pare-chocs est un réflecteur, pas un stop.
+    rearLamps: { mode: 'material', materials: ['red_glass'], band: [0.42, 0.94] },
     spec: {
       ...STOCK_SPEC,
       name: 'Skyline R34',
@@ -628,6 +682,10 @@ export const CARS: CarDef[] = [
     // tombaient dans les emplacements arrière — ce sont donc les arrière qui
     // braquaient. Le commentaire d'origine affirmait le contraire.
     yaw: Math.PI,
+    // Les feux sont peints dans les matières de carrosserie. La matière
+    // « punch_eff » porte les bandeaux bas du pare-chocs, des réflecteurs :
+    // on ne lit que les deux matières des optiques.
+    rearLamps: { mode: 'material', materials: ['AeroMaterial00', 'body_n'], band: [0.42, 0.94] },
     spec: {
       ...STOCK_SPEC,
       name: 'CR-Z',
@@ -670,6 +728,8 @@ export const CARS: CarDef[] = [
     origin: 'Kart de location, moteur changé',
     // Ré-exporté sans simplification (22 060 triangles) : 9,5 → 2,5 Mo.
     model: 'models/vehicles/go_kart_opt.glb',
+    // Pas de feu dessiné : plaques de secours.
+    rearLamps: { mode: 'plates' },
     // Le kart est authoré nez vers +Z : sur la vue de côté, le volant, le
     // siège et le numéro regardent +Z, et l'essieu large est derrière. Le jeu,
     // lui, avance vers -Z — sans ce demi-tour, il roule en marche arrière et la

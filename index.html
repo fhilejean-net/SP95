@@ -58,15 +58,18 @@
         <details class="menu-help">
           <summary>Commandes clavier</summary>
           <div class="controls-grid">
-          <span>ZQSD / Flèches</span><span>Conduire</span>
+          <span>ZQSD</span><span>Conduire</span>
+          <span>↑ / ↓</span><span>Monter / descendre un rapport (si la boîte est sur ↑↓) · ↓ à l'arrêt = marche arrière (en manuel)</span>
+          <span>← / →</span><span>Tourner</span>
           <span>Espace</span><span>Frein à main · moto : embrayage / wheelie (gaz = angle, jusqu'à la bavette)</span>
           <span>S maintenu</span><span>Stoppie (moto, ligne droite) · marche arrière à l'arrêt</span>
           <span>Souris (glisser)</span><span>Caméra autour du véhicule</span>
           <span>C</span><span>Changer de caméra</span>
           <span>T</span><span>Antipatinage on / off</span><span>B</span><span>ABS on / off</span>
           <span>G</span><span>Route mouillée on / off</span>
-          <span>E / F</span><span>Monter / descendre un rapport (boîte manuelle ; F à l'arrêt = R)</span>
-          <span>J</span><span>Boîte automatique / manuelle</span>
+          <span>E / F</span><span>Monter / descendre un rapport (autre choix, ou si les flèches conduisent)</span>
+          <span>J</span><span>Boîte automatique / manuelle · en auto, les touches de boîte tiennent le rapport puis l'auto reprend</span>
+          <span>Bouton ↑↓ du HUD</span><span>Passer la boîte sur les flèches ou sur E / F</span>
           <span>R</span><span>Réapparaître</span>
           <span>V</span><span>Replay des dernières secondes</span>
           <span>X</span><span>Rembobiner (maintenir)</span>
@@ -138,6 +141,7 @@
         <button id="tcs-chip" class="on" type="button">TCS</button>
         <button id="abs-chip" class="on" type="button">ABS</button>
         <button id="gear-mode-chip" type="button">AUTO</button>
+        <button id="gear-keys-chip" type="button" title="Touches de boîte">↑↓</button>
         <button id="gear-down" class="gear-shift hidden" type="button" aria-label="Descendre un rapport">−</button>
         <button id="gear-up" class="gear-shift hidden" type="button" aria-label="Monter un rapport">+</button>
         <button id="wheelie-chip" class="hidden" type="button">WHEELIE</button>
@@ -172,7 +176,7 @@
       </div>
 
       <div id="message"></div>
-      <div id="hint">ZQSD conduire · Espace frein à main · E/F vitesse · J auto/manuel · C caméra · T antipatinage · B ABS · G route mouillée · V replay · X rembobiner · Souris autour du véhicule · Échap menu</div>
+      <div id="hint">ZQSD conduire · ↑/↓ vitesse (E/F aussi) · J auto/manuel · C caméra · T antipatinage · B ABS · G route mouillée · V replay · X rembobiner · Souris autour du véhicule · Échap menu</div>
 
       <div id="touch-controls">
         <button id="touch-menu-btn" type="button" aria-label="Ouvrir le menu pause">MENU</button>
@@ -200,6 +204,7 @@
             <h3>Aides</h3>
             <button id="btn-pause-tcs" class="pause-item">Antipatinage · Actif</button>
             <button id="btn-pause-abs" class="pause-item">ABS · Actif</button>
+            <button id="btn-pause-gearkeys" class="pause-item">Boîte · flèches ↑ ↓</button>
             <button id="btn-pause-sound" class="pause-item">Son<small>M</small></button>
             <button id="btn-pause-graphics" class="pause-item">Graphismes<small>shaders</small></button>
           </section>
@@ -222,15 +227,16 @@
           </section>
         </div>
         <div class="pause-keys" role="group" aria-label="Toutes les commandes">
-          <span><b>ZQSD</b> / <b>Flèches</b></span><span>Conduire</span>
+          <span><b>ZQSD</b> / <b>Flèches</b></span><span>Conduire · les flèches conduisent si la boîte est sur <b>E / F</b></span>
+          <span><b>↑</b> / <b>↓</b></span><span>Monter / descendre un rapport (si la boîte est sur <b>↑↓</b> ; sinon <b>E</b> / <b>F</b>)</span>
           <span><b>Souris</b></span><span>Caméra autour du véhicule</span>
           <span><b>C</b></span><span>Changer de caméra</span>
           <span><b>Espace</b> (voiture)</span><span>Frein à main</span>
           <span><b>Espace</b> (moto)</span><span>Embrayage / wheelie · maintenu : bavette</span>
           <span><b>Frein fort</b> (moto)</span><span>Stoppie en ligne droite · braquer le guidon pivote</span>
           <span><b>T</b> / <b>B</b></span><span>Antipatinage / ABS</span>
-          <span><b>E</b> / <b>F</b></span><span>Monter / descendre un rapport (boîte manuelle ; F à l'arrêt = R)</span>
-          <span><b>J</b></span><span>Boîte automatique / manuelle</span>
+          <span><b>E</b> / <b>F</b></span><span>Monter / descendre un rapport (autre choix, ou si les flèches conduisent)</span>
+          <span><b>J</b></span><span>Boîte automatique / manuelle · en auto, les touches de boîte tiennent le rapport</span>
           <span><b>G</b></span><span>Route mouillée</span>
           <span><b>R</b></span><span>Réapparaître</span>
           <span><b>V</b> / <b>X</b></span><span>Replay / rembobiner (maintenir)</span>

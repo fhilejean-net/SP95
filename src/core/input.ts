@@ -28,7 +28,15 @@ type Action =
 
 const DEADZONE = 0.09;
 
+/**
+ * Où vivent les passages de boîte. « arrows » est le défaut : ↑ et ↓ montent
+ * et descendent un rapport, et E / F restent disponibles. « ef » rend les
+ * flèches à la conduite pour ceux qui préfèrent ce schéma.
+ */
+export type GearKeys = 'arrows' | 'ef';
+
 export class InputManager {
+  private gearKeys: GearKeys = 'arrows';
   private keys = new Set<string>();
   private pendingActions = new Set<Action>();
   private throttleSmooth = 0;
@@ -78,8 +86,12 @@ export class InputManager {
         if (e.code === 'KeyH') this.pendingActions.add('help');
         if (e.code === 'KeyT') this.pendingActions.add('tcs');
         if (e.code === 'KeyB') this.pendingActions.add('abs');
+        // E / F restent le second choix, toujours actif. Les flèches ne
+        // changent de rôle que si la boîte est réglée sur « flèches ».
         if (e.code === 'KeyE') this.pendingActions.add('shiftUp');
         if (e.code === 'KeyF') this.pendingActions.add('shiftDown');
+        if (this.gearKeys === 'arrows' && e.code === 'ArrowUp') this.pendingActions.add('shiftUp');
+        if (this.gearKeys === 'arrows' && e.code === 'ArrowDown') this.pendingActions.add('shiftDown');
         if (e.code === 'KeyJ') this.pendingActions.add('manual');
         if (e.code === 'KeyC') this.pendingActions.add('camera');
         if (e.code === 'KeyG') this.pendingActions.add('wet');
@@ -268,8 +280,14 @@ export class InputManager {
     this.steerSmooth += Math.max(-steerRate * dt, Math.min(steerRate * dt, steerTarget - this.steerSmooth));
     this.steerSmooth = Math.max(-1, Math.min(1, this.steerSmooth));
 
-    let throttleTarget = this.keys.has('KeyW') || this.keys.has('KeyZ') || this.keys.has('ArrowUp') ? 1 : 0;
-    let brakeTarget = this.keys.has('KeyS') || this.keys.has('ArrowDown') ? 1 : 0;
+    // Avec la boîte sur E / F, les flèches redeviennent des pédales.
+    const arrowsDrive = this.gearKeys === 'ef';
+    let throttleTarget =
+      this.keys.has('KeyW') || this.keys.has('KeyZ') || (arrowsDrive && this.keys.has('ArrowUp'))
+        ? 1
+        : 0;
+    let brakeTarget =
+      this.keys.has('KeyS') || (arrowsDrive && this.keys.has('ArrowDown')) ? 1 : 0;
     throttleTarget = Math.max(throttleTarget, this.pedal(activePad, 7));
     brakeTarget = Math.max(brakeTarget, this.pedal(activePad, 6));
     if (this.touchThrottle) throttleTarget = 1;
@@ -326,6 +344,11 @@ export class InputManager {
   /** Le bouton WHEELIE du HUD se tient comme la touche : pointerdown/up. */
   setRiderLeanHold(on: boolean): void {
     this.wheelieHeld = on;
+  }
+
+  /** Change le rôle des flèches : passages de boîte, ou conduite. */
+  setGearKeys(mode: GearKeys): void {
+    this.gearKeys = mode;
   }
 
   clear(): void {

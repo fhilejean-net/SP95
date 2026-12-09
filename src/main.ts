@@ -101,7 +101,7 @@ function replayViewLabel(view: ReplayView): string {
       return 'Replay · poursuite libre';
   }
 }
-import { InputManager } from './core/input.ts';
+import { InputManager, type GearKeys } from './core/input.ts';
 import { Hud, type GameMode } from './game/hud.ts';
 import { DriftScore } from './game/drift.ts';
 import { ReplayBuffer, samplePoses, type ReplayPose, type VisualPose } from './game/replay.ts';
@@ -653,6 +653,8 @@ async function boot() {
   let absEnabled = loadAbs();
   /** Boîte manuelle partagée par la voiture et la moto. */
   let manualGearbox = false;
+  /** Les flèches passent les rapports par défaut ; E / F est l'autre choix. */
+  let gearKeys = loadGearKeys();
   vehicle.tcsEnabled = tcsEnabled;
   vehicle.absEnabled = absEnabled;
   // The model is the real thing when it loads; the lofted shell stays as a
@@ -1052,6 +1054,7 @@ async function boot() {
   }
 
   const input = new InputManager(canvas);
+  input.setGearKeys(gearKeys);
   const hud = new Hud();
   const colStage = mollendruz ? new ColStage(mollendruz.route.samples.filter((p) => p.s >= 0), mollendruz.route.end_s) : null;
   const colTimer = document.getElementById('col-timer')!;
@@ -1070,6 +1073,7 @@ async function boot() {
   hud.setVehicle('car');
   if (SUZUKA_MAP) hud.setSectorNames(SUZUKA_SECTOR_NAMES);
   hud.setGearMode(manualGearbox);
+  setGearKeys(gearKeys, false);
   setTcs(tcsEnabled, false);
   setAbs(absEnabled, false);
   const audio = new CarAudio();
@@ -1648,6 +1652,22 @@ async function boot() {
     }
   }
 
+  function loadGearKeys(): GearKeys {
+    try {
+      return localStorage.getItem('sp95.gearkeys') === 'ef' ? 'ef' : 'arrows';
+    } catch {
+      return 'arrows';
+    }
+  }
+
+  function saveGearKeys(mode: GearKeys): void {
+    try {
+      localStorage.setItem('sp95.gearkeys', mode);
+    } catch {
+      // Private mode: the choice just does not persist.
+    }
+  }
+
   function saveAbs(enabled: boolean): void {
     try {
       localStorage.setItem('sp95.abs', enabled ? 'on' : 'off');
@@ -1688,12 +1708,37 @@ async function boot() {
     }
   }
 
-  /** Un cran de boîte, dans le sens demandé, avec la protection au rétrogradage. */
+  /**
+   * Un cran de boîte, dans le sens demandé, avec la protection au rétrogradage.
+   * En automatique, le rapport demandé tient quelques secondes puis la boîte
+   * reprend la main : c'est le comportement des palettes d'une DSG.
+   */
   function shiftGear(direction: -1 | 1): void {
-    if (!manualGearbox) return;
     const speed = Math.abs(vehicle.telemetryState.speed);
     if (direction > 0) vehicle.drivetrain.shiftUp();
     else vehicle.drivetrain.shiftDown(speed);
+  }
+
+  /**
+   * Touches de boîte : « arrows » met les passages sur ↑ / ↓ (E / F restent
+   * actifs), « ef » rend les flèches à la conduite pour ceux qui le préfèrent.
+   */
+  function setGearKeys(next: GearKeys, announce = true): void {
+    gearKeys = next;
+    input.setGearKeys(next);
+    saveGearKeys(next);
+    hud.setGearKeys(next);
+    hud.setGearMode(manualGearbox);
+    const button = document.getElementById('btn-pause-gearkeys');
+    if (button) {
+      button.textContent =
+        next === 'arrows' ? 'Boîte · flèches ↑ ↓' : 'Boîte · touches E / F';
+    }
+    if (announce) {
+      hud.flash(next === 'arrows' ? 'Boîte sur ↑ / ↓' : 'Boîte sur E / F', {
+        duration: 1100,
+      });
+    }
   }
 
   /** Rebuilds the car with the garage setup, keeping where it stands. */
@@ -2049,6 +2094,13 @@ async function boot() {
     (event.currentTarget as HTMLElement).blur();
     setManualGearbox(!manualGearbox);
   });
+  document.getElementById('gear-keys-chip')?.addEventListener('click', (event) => {
+    (event.currentTarget as HTMLElement).blur();
+    setGearKeys(gearKeys === 'arrows' ? 'ef' : 'arrows');
+  });
+  document
+    .getElementById('btn-pause-gearkeys')
+    ?.addEventListener('click', () => setGearKeys(gearKeys === 'arrows' ? 'ef' : 'arrows'));
   document.getElementById('gear-up')?.addEventListener('click', (event) => {
     (event.currentTarget as HTMLElement).blur();
     shiftGear(1);

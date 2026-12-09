@@ -690,6 +690,7 @@ button.primary {
 #tcs-chip,
 #abs-chip,
 #gear-mode-chip,
+#gear-keys-chip,
 .gear-shift {
   display: inline-block;
   margin-top: 9px;
@@ -711,6 +712,7 @@ button.primary {
 #tcs-chip:hover,
 #abs-chip:hover,
 #gear-mode-chip:hover,
+#gear-keys-chip:hover,
 .gear-shift:hover {
   border-color: var(--accent);
   opacity: 1;
@@ -718,8 +720,14 @@ button.primary {
 
 #abs-chip,
 #gear-mode-chip,
+#gear-keys-chip,
 .gear-shift {
   margin-left: 6px;
+}
+
+#gear-keys-chip {
+  min-width: 22px;
+  color: rgba(242, 163, 60, 0.75);
 }
 
 #gear-mode-chip.manual {
@@ -1286,7 +1294,7 @@ body.touch #abs-chip {
   }
   #speed-value { font-size: 38px; }
   #speed-unit { font-size: 8px; letter-spacing: 0.1em; }
-  #tcs-chip, #abs-chip, #gear-mode-chip, .gear-shift { padding: 3px 6px; font-size: 8px; }
+  #tcs-chip, #abs-chip, #gear-mode-chip, #gear-keys-chip, .gear-shift { padding: 3px 6px; font-size: 8px; }
   #rpm-max { display: none; }
   body.touch #drive-modes button { padding: 6px 5px; font-size: 7.5px; }
   body.touch #race-panel { padding: 7px 9px; }

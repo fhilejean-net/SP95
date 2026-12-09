@@ -7,6 +7,7 @@ import type { CarDef } from '../game/cars.ts';
 import type { VehicleSpec } from '../physics/vehicle.ts';
 import { reflectionIntensity, type ReflectionFamily } from './reflections.ts';
 import { loadGlb, prefetchGlb } from './glbCache.ts';
+import { ledDotsTexture } from './ledTexture.ts';
 import type { SkyLighting } from './sky.ts';
 import {
   clusterWheels,
@@ -51,18 +52,464 @@ interface RearLampSet {
   reverseLight: THREE.Mesh;
 }
 
+/** Un matériau qui porte une optique arrière dans les packs de voitures. */
+const LAMP_MATERIAL =
+  /light|lamp|tail(?![a-z])|stop|reverse|clignot|red_glass|glass_red|amber_glass|ambar_glass|illum|emission/i;
+/** Ce qui contient « light » sans être un feu arrière. */
+const NOT_LAMP_MATERIAL =
+  /head|front|gauge|dashboard|interior|window|underlighting|underglow|under_light|glass_light|side\s*light/i;
+/** Taille maximale d'un masque de feu : au-delà, on ne gagne aucun détail. */
+const MASK_MAX = 512;
+/** Un feu de position reste allumé ; le stop monte au freinage. */
+const BRAKE_REST_OPACITY = 0.38;
+
 /**
- * Pose deux feux stop sur la façade arrière réelle d'une voiture.
- *
- * Les modèles du jeu n'ont pas de nœud de feu arrière : les optiques sont
- * cuites dans la carrosserie, et une plaque posée derrière la boîte englobante
- * flottait dans le vide dès que la face arrière était bombée. Ici on lance un
- * rayon depuis l'arrière vers l'avant, à plusieurs hauteurs et largeurs, et on
- * garde la première surface tournée vers l'arrière. Le feu est posé quelques
- * millimètres devant ce point, aligné sur sa normale : il reste collé à la
- * carrosserie, même sur une face inclinée.
+ * Trame LED pour les optiques unies : un maillage de points dans l'espace de
+ * la voiture. Elle ne dépend pas des UV du modèle, donc elle marche aussi sur
+ * les matières de feu sans texture (Yaris, R34, Supra, RS7).
  */
-function addRearLamps(group: THREE.Group): RearLampSet {
+const LED_VERTEX = `
+varying vec3 vLocal;
+varying vec3 vNormal;
+void main() {
+  vLocal = position;
+  vNormal = normal;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}
+`;
+const LED_FRAGMENT = `
+uniform float uOpacity;
+uniform vec3 uColor;
+varying vec3 vLocal;
+varying vec3 vNormal;
+void main() {
+  vec3 n = normalize(vNormal);
+  vec2 p = abs(n.y) > 0.5 ? vLocal.xz : (abs(n.x) > 0.5 ? vLocal.zy : vLocal.xy);
+  vec2 cell = abs(fract(p * 70.0) - 0.5);
+  float dot = smoothstep(0.46, 0.16, length(cell));
+  vec3 color = mix(uColor * 0.42, uColor, dot);
+  gl_FragColor = vec4(color, uOpacity * (0.45 + 0.55 * dot));
+}
+`;
+
+/** Optique unie : une trame de points, sans dépendre des UV du modèle. */
+function ledLampMaterial(color: THREE.ColorRepresentation, opacity: number): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uOpacity: { value: opacity },
+      uColor: { value: new THREE.Color(color) },
+    },
+    vertexShader: LED_VERTEX,
+    fragmentShader: LED_FRAGMENT,
+    transparent: true,
+    depthWrite: false,
+    // Pas d'addition : sur une optique claire, le rouge additif vire au rose.
+    // Le mélange normal garde des points francs.
+    blending: THREE.NormalBlending,
+    toneMapped: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -4,
+    polygonOffsetUnits: -4,
+  });
+}
+
+/**
+ * Les feux ne sont pas des plaques à poser au hasard : sur la plupart des
+ * modèles, l'optique est un morceau de carrosserie avec sa propre matière et
+ * sa propre texture. On découpe donc, dans la géométrie réellement dessinée,
+ * les triangles arrière de ces matières, et on les recouvre d'un masque rouge
+ * pris sur leur texture. Le feu suit alors exactement la forme, la pente et la
+ * place de l'optique — y compris les Y de l'Aventador, dont les feux sont
+ * peints dans la texture de carrosserie.
+ *
+ * Les masques sont mis en cache par texture : une voiture ne paie le décodage
+ * qu'une fois, et deux optiques qui partagent une texture partagent le masque.
+ */
+interface RedMasks {
+  /** Masque large : une matière d'optique, même sombre, reste un feu. */
+  loose?: THREE.CanvasTexture | null;
+  /** Masque strict : dans une peinture, l'orange de la carrosserie est exclu. */
+  strict?: THREE.CanvasTexture | null;
+}
+const redMasks = new WeakMap<THREE.Texture, RedMasks>();
+
+function redPixel(r: number, g: number, b: number, strict: boolean): boolean {
+  if (r <= (strict ? 45 : 40)) return false;
+  // Large dans une matière d'optique : un feu sombre ou légèrement orangé
+  // reste un feu. Strict dans la peinture : l'orange de la carrosserie sort.
+  return g < r * (strict ? 0.3 : 0.55) && b < r * (strict ? 0.25 : 0.55);
+}
+
+function redDominant(color: THREE.Color | undefined | null, strict = false): boolean {
+  const green = strict ? 0.3 : 0.55;
+  const blue = strict ? 0.25 : 0.55;
+  return Boolean(color && color.r > 0.015 && color.g < color.r * green && color.b < color.r * blue);
+}
+
+/** Masque alpha des pixels rouges d'une texture, à la résolution d'un détail. */
+function redMask(texture: THREE.Texture, strict: boolean): THREE.CanvasTexture | null {
+  const level = strict ? 'strict' : 'loose';
+  const cached = redMasks.get(texture);
+  if (cached && cached[level] !== undefined) return cached[level]!;
+  const source = texture.image as
+    | (CanvasImageSource & { width?: number; height?: number; naturalWidth?: number; naturalHeight?: number })
+    | undefined;
+  const width = source?.width || source?.naturalWidth || 0;
+  const height = source?.height || source?.naturalHeight || 0;
+  if (!source || width < 1 || height < 1) {
+    redMasks.set(texture, { ...cached, [level]: null });
+    return null;
+  }
+  const scale = Math.min(1, MASK_MAX / Math.max(width, height));
+  const w = Math.max(1, Math.round(width * scale));
+  const h = Math.max(1, Math.round(height * scale));
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const context = canvas.getContext('2d', { willReadFrequently: true });
+  if (!context) {
+    redMasks.set(texture, { ...cached, [level]: null });
+    return null;
+  }
+  try {
+    context.drawImage(source, 0, 0, w, h);
+  } catch {
+    // Texture compressée ou d'un autre origine : le repli s'en occupe.
+    redMasks.set(texture, { ...cached, [level]: null });
+    return null;
+  }
+  const image = context.getImageData(0, 0, w, h);
+  const pixels = image.data;
+  let found = false;
+  for (let i = 0; i < pixels.length; i += 4) {
+    if (pixels[i + 3] > 24 && redPixel(pixels[i], pixels[i + 1], pixels[i + 2], strict)) {
+      // Rouge franc : la teinte du modèle reste lisible sous le voile.
+      pixels[i] = 255;
+      pixels[i + 1] = 28;
+      pixels[i + 2] = 36;
+      pixels[i + 3] = 255;
+      found = true;
+    } else {
+      pixels[i + 3] = 0;
+    }
+  }
+  const result: RedMasks = { ...cached };
+  if (!found) {
+    result[level] = null;
+    redMasks.set(texture, result);
+    return null;
+  }
+  context.putImageData(image, 0, 0);
+  // Copie du masque plein : elle sert de voile rouge sous les points. Sans
+  // elle, une optique fine (les barres du RX-7) ne garde que quelques points.
+  const solid = document.createElement('canvas');
+  solid.width = w;
+  solid.height = h;
+  const solidContext = solid.getContext('2d');
+  if (solidContext) solidContext.drawImage(canvas, 0, 0);
+  // Trame LED : on garde la forme du feu, mais par points. Le fond de
+  // l'optique reste visible entre les points, ce qui distingue une LED d'un
+  // simple aplat rouge.
+  const dots = document.createElement('canvas');
+  dots.width = 3;
+  dots.height = 3;
+  const dotsContext = dots.getContext('2d');
+  if (dotsContext) {
+    dotsContext.fillStyle = '#fff';
+    dotsContext.fillRect(0, 0, 2, 2);
+    context.globalCompositeOperation = 'destination-in';
+    const pattern = context.createPattern(dots, 'repeat');
+    if (pattern) {
+      context.fillStyle = pattern;
+      context.fillRect(0, 0, w, h);
+    }
+    context.globalCompositeOperation = 'source-over';
+  }
+  if (solidContext) {
+    context.globalAlpha = 0.35;
+    context.drawImage(solid, 0, 0);
+    context.globalAlpha = 1;
+  }
+  const mask = new THREE.CanvasTexture(canvas);
+  mask.flipY = texture.flipY;
+  mask.wrapS = texture.wrapS;
+  mask.wrapT = texture.wrapT;
+  mask.colorSpace = THREE.NoColorSpace;
+  mask.needsUpdate = true;
+  result[level] = mask;
+  redMasks.set(texture, result);
+  return mask;
+}
+
+/** Triangles arrière d'un maillage, avec leurs UV pour le masque. */
+interface RearSubset {
+  positions: number[];
+  uvs: number[] | null;
+  minX: number;
+  maxX: number;
+}
+
+function rearSubset(
+  mesh: THREE.Mesh,
+  tailStart: number,
+  minY: number,
+  maxY: number,
+  centreX: number,
+  halfWidth: number,
+  centerGap: number,
+): RearSubset | null {
+  const geometry = mesh.geometry;
+  const position = geometry.attributes.position as THREE.BufferAttribute | undefined;
+  if (!position) return null;
+  const uv = geometry.attributes.uv as THREE.BufferAttribute | undefined;
+  const index = geometry.index;
+  const count = index ? index.count : position.count;
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  let minX = Infinity;
+  let maxX = -Infinity;
+  for (let i = 0; i < count; i += 3) {
+    const a = index ? index.getX(i) : i;
+    const b = index ? index.getX(i + 1) : i + 1;
+    const c = index ? index.getX(i + 2) : i + 2;
+    const ax = position.getX(a);
+    const ay = position.getY(a);
+    const az = position.getZ(a);
+    const bx = position.getX(b);
+    const by = position.getY(b);
+    const bz = position.getZ(b);
+    const cx = position.getX(c);
+    const cy = position.getY(c);
+    const cz = position.getZ(c);
+    const centerX = (ax + bx + cx) / 3;
+    const centerY = (ay + by + cy) / 3;
+    const centerZ = (az + bz + cz) / 3;
+    if (centerZ < tailStart || centerY < minY || centerY > maxY) continue;
+    if (centerGap > 0 && Math.abs(centerX - centreX) < halfWidth * centerGap) continue;
+    const abx = bx - ax;
+    const aby = by - ay;
+    const abz = bz - az;
+    const acx = cx - ax;
+    const acy = cy - ay;
+    const acz = cz - az;
+    const nx = aby * acz - abz * acy;
+    const ny = abz * acx - abx * acz;
+    const nz = abx * acy - aby * acx;
+    // Une face tournée vers l'avant n'est pas une optique arrière.
+    if (nz <= 0.03 * Math.hypot(nx, ny, nz)) continue;
+    positions.push(ax, ay, az, bx, by, bz, cx, cy, cz);
+    if (uv) uvs.push(uv.getX(a), uv.getY(a), uv.getX(b), uv.getY(b), uv.getX(c), uv.getY(c));
+    if (centerX < minX) minX = centerX;
+    if (centerX > maxX) maxX = centerX;
+  }
+  if (positions.length === 0) return null;
+  return { positions, uvs: uv ? uvs : null, minX, maxX };
+}
+
+function subsetGeometry(subset: RearSubset, withUv: boolean): THREE.BufferGeometry {
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(subset.positions, 3));
+  // Le shader LED des optiques unies a besoin de la normale de chaque face.
+  geometry.computeVertexNormals();
+  if (withUv && subset.uvs) {
+    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(subset.uvs, 2));
+  }
+  return geometry;
+}
+
+/** Matériau d'un feu : masque rouge de sa texture, ou couleur rouge unie. */
+function brakeOverlayMaterial(
+  material: THREE.Material,
+  strict: boolean,
+): THREE.Material | null {
+  const standard = material as THREE.MeshStandardMaterial;
+  let mask: THREE.CanvasTexture | null = null;
+  for (const texture of [standard.emissiveMap, standard.map]) {
+    if (!texture) continue;
+    mask = redMask(texture, strict);
+    if (mask) break;
+  }
+  if (!mask && !redDominant(standard.color, strict) && !redDominant(standard.emissive, strict)) {
+    return null;
+  }
+  if (!mask) return ledLampMaterial(0xff0a10, BRAKE_REST_OPACITY);
+  return new THREE.MeshBasicMaterial({
+    map: mask,
+    color: mask ? 0xffffff : 0xff1c26,
+    transparent: true,
+    opacity: BRAKE_REST_OPACITY,
+    depthWrite: false,
+    toneMapped: false,
+    blending: THREE.AdditiveBlending,
+    polygonOffset: true,
+    polygonOffsetFactor: -4,
+    polygonOffsetUnits: -4,
+  });
+}
+
+function addBrakeOverlay(
+  group: THREE.Group,
+  subset: RearSubset,
+  material: THREE.Material,
+  strict: boolean,
+): THREE.Mesh | null {
+  const overlayMaterial = brakeOverlayMaterial(material, strict);
+  if (!overlayMaterial) return null;
+  const withUv = Boolean((overlayMaterial as THREE.MeshBasicMaterial).map);
+  const overlay = new THREE.Mesh(subsetGeometry(subset, withUv), overlayMaterial);
+  overlay.name = 'brake-light-overlay';
+  overlay.userData.source = (material as THREE.Material).name ?? '';
+  overlay.renderOrder = 2;
+  overlay.frustumCulled = false;
+  group.add(overlay);
+  return overlay;
+}
+
+/**
+ * Cherche les optiques arrière dans le modèle, pas devant lui.
+ *
+ * 1. Les matières qui s'appellent « light », « tail », « red_glass »… portent
+ *    les feux : on prend leurs triangles tournés vers l'arrière.
+ * 2. Si une voiture n'a pas de matière de feu (Aventador, RX-7), le feu est
+ *    peint dans la texture de carrosserie : on prend les triangles arrière du
+ *    corps et le masque rouge y découpe les optiques.
+ * 3. Si la voiture n'a aucun pixel rouge (kart, F1, CR-Z), on garde les deux
+ *    plaques de secours, posées par rayon sur la façade.
+ */
+function addRearLamps(
+  group: THREE.Group,
+  config?: CarDef['rearLamps'],
+  wheelGroups: THREE.Object3D[] = [],
+): RearLampSet {
+  const emptyReverse = new THREE.Mesh(
+    new THREE.BufferGeometry(),
+    new THREE.MeshStandardMaterial({ visible: false }),
+  );
+  emptyReverse.visible = false;
+
+  const mode = config?.mode ?? 'plates';
+  if (mode === 'plates') return addFallbackRearLamps(group, config?.plates, wheelGroups);
+
+  const wheelParts = new Set<THREE.Object3D>();
+  for (const wheel of wheelGroups) wheel.traverse((part) => wheelParts.add(part));
+  const body: THREE.Mesh[] = [];
+  group.traverse((child) => {
+    const mesh = child as THREE.Mesh;
+    if (!mesh.isMesh || wheelParts.has(mesh) || !mesh.visible) return;
+    if (!mesh.geometry.attributes.position) return;
+    if (Array.isArray(mesh.material)) return;
+    const material = mesh.material as THREE.Material;
+    const isLamp = LAMP_MATERIAL.test(material.name ?? '') && !NOT_LAMP_MATERIAL.test(material.name ?? '');
+    // Une vitre ou un phare transparent laisserait voir le feu à travers ;
+    // une optique transparente, elle, doit rester dans le lot.
+    if (material.transparent && !isLamp) return;
+    body.push(mesh);
+  });
+  if (!body.length) return { brakeLights: [], reverseLight: emptyReverse };
+
+  group.updateMatrixWorld(true);
+  const box = new THREE.Box3();
+  for (const mesh of body) box.expandByObject(mesh);
+  if (box.isEmpty()) return { brakeLights: [], reverseLight: emptyReverse };
+
+  const width = box.max.x - box.min.x;
+  const height = box.max.y - box.min.y;
+  const depth = box.max.z - box.min.z;
+  const centreX = (box.min.x + box.max.x) / 2;
+  const halfWidth = width / 2;
+  // On reste large : un aileron est horizontal (normale en Y), donc il ne
+  // passe pas le test de normale, même s'il recule la caisse.
+  const tailStart = box.min.z + depth * 0.6;
+  // La peinture se lit sur la bande des feux : sous la lunette et au-dessus
+  // du pare-chocs. Le capot moteur et l'aileron de l'Apollo sont orange, mais
+  // ils sont hors de cette bande.
+  const paintMode = mode === 'paint';
+  const band = config?.band;
+  const minY = box.min.y + height * (band ? band[0] : paintMode ? 0.36 : 0.24);
+  const maxY = box.min.y + height * (band ? band[1] : paintMode ? 0.75 : 0.94);
+  // Le feu de recul garde la bande large : il peut être plus bas que les stops.
+  const reverseMinY = box.min.y + height * 0.24;
+  const reverseMaxY = box.min.y + height * 0.94;
+  const materialMode = mode === 'material';
+  const centerGap = materialMode ? (config?.centerGap ?? 0) : 0;
+  const wanted = (config?.materials ?? []).map((name) => name.toLowerCase());
+
+  interface Candidate {
+    material: THREE.Material;
+    subset: RearSubset;
+    lamp: boolean;
+    reverse: boolean;
+  }
+  const candidates: Candidate[] = [];
+  for (const mesh of body) {
+    const material = mesh.material as THREE.Material;
+    const name = material.name ?? '';
+    const lower = name.toLowerCase();
+    const lamp = LAMP_MATERIAL.test(name) && !NOT_LAMP_MATERIAL.test(name);
+    const reverse = /reverse/i.test(name);
+    const configured = wanted.some((entry) => lower.includes(entry));
+    if (materialMode && !configured && !reverse) continue;
+    if (paintMode && lamp && !reverse) continue;
+    // En peinture, on ne lit que les textures : une matière unie rouge peut
+    // couvrir toute la carrosserie (l'Apollo), pas seulement les feux.
+    if (paintMode && !(material as THREE.MeshStandardMaterial).map) continue;
+    const subset = rearSubset(
+      mesh,
+      tailStart,
+      reverse ? reverseMinY : minY,
+      reverse ? reverseMaxY : maxY,
+      centreX,
+      halfWidth,
+      reverse ? 0 : centerGap,
+    );
+    if (!subset) continue;
+    candidates.push({ material, subset, lamp, reverse });
+  }
+  if (!candidates.length) return addFallbackRearLamps(group);
+
+  const brakeLights: THREE.Mesh[] = [];
+  const reverseGeometries: THREE.BufferGeometry[] = [];
+  for (const candidate of candidates) {
+    if (candidate.reverse) {
+      reverseGeometries.push(subsetGeometry(candidate.subset, false));
+      continue;
+    }
+    // Le masque est strict dans la peinture (l'orange ne doit pas s'allumer),
+    // large dans une vraie matière d'optique (un feu sombre reste un feu).
+    const overlay = addBrakeOverlay(group, candidate.subset, candidate.material, !candidate.lamp);
+    if (overlay) brakeLights.push(overlay);
+  }
+
+  if (!brakeLights.length) return addFallbackRearLamps(group);
+
+  // Feu de recul : la matière « reverse » donne sa géométrie exacte. Il reste
+  // éteint tant que la marche arrière n'est pas engagée.
+  let reverseLight: THREE.Mesh = emptyReverse;
+  if (reverseGeometries.length) {
+    const geometry =
+      reverseGeometries.length === 1
+        ? reverseGeometries[0]
+        : mergeGeometries(reverseGeometries, false) ?? reverseGeometries[0];
+    const material = ledLampMaterial(0xffffff, 0);
+    reverseLight = new THREE.Mesh(geometry, material);
+    reverseLight.name = 'reverse-light-overlay';
+    reverseLight.renderOrder = 2;
+    reverseLight.frustumCulled = false;
+    group.add(reverseLight);
+  }
+
+  return { brakeLights, reverseLight };
+}
+
+/**
+ * Repli : deux plaques posées au rayon sur la façade arrière, pour les modèles
+ * sans aucun feu dessiné (kart, F1, CR-Z).
+ */
+function addFallbackRearLamps(
+  group: THREE.Group,
+  plates?: { x: number; y: number; width: number; height: number }[],
+  wheelGroups: THREE.Object3D[] = [],
+): RearLampSet {
   const emptyReverse = new THREE.Mesh(
     new THREE.BufferGeometry(),
     new THREE.MeshStandardMaterial({ visible: false }),
@@ -71,18 +518,20 @@ function addRearLamps(group: THREE.Group): RearLampSet {
 
   // Les roues sont des groupes : leurs maillages ne doivent pas arrêter le
   // rayon, sinon le feu se pose sur le pneu au lieu de la carrosserie.
+  const wheelParts = new Set<THREE.Object3D>();
+  for (const wheel of wheelGroups) wheel.traverse((part) => wheelParts.add(part));
   const body: THREE.Mesh[] = [];
-  for (const child of group.children) {
+  group.traverse((child) => {
     const mesh = child as THREE.Mesh;
-    if (!mesh.isMesh || !mesh.visible) continue;
-    if (!mesh.geometry.attributes.position) continue;
+    if (!mesh.isMesh || wheelParts.has(mesh) || !mesh.visible) return;
+    if (!mesh.geometry.attributes.position) return;
     const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     // Une vitre ou un phare transparent laisserait voir le feu à travers.
     if (materials.some((material) => material?.transparent || /glass|window|vitre/i.test(material?.name ?? ''))) {
-      continue;
+      return;
     }
     body.push(mesh);
-  }
+  });
   if (!body.length) {
     group.add(emptyReverse);
     return { brakeLights: [], reverseLight: emptyReverse };
@@ -130,9 +579,36 @@ function addRearLamps(group: THREE.Group): RearLampSet {
     color: 0x350206,
     emissive: 0xff1820,
     emissiveIntensity: 0.55,
+    emissiveMap: ledDotsTexture(),
     roughness: 0.3,
     metalness: 0.04,
   });
+
+  // Pose mesurée à la main sur un modèle sans optique : une petite plaque à
+  // l'endroit exact du feu (le feu de pluie de la F1, par exemple).
+  if (plates?.length) {
+    const brakeLights: THREE.Mesh[] = [];
+    for (const plate of plates) {
+      const hit = rearAt(box.min.x + plate.x * width, box.min.y + plate.y * height);
+      if (!hit) continue;
+      const lamp = new THREE.Mesh(
+        new THREE.BoxGeometry(
+          Math.max(0.02, plate.width * width),
+          Math.max(0.02, plate.height * height),
+          depth,
+        ),
+        brakeMaterial,
+      );
+      lamp.position.copy(hit.point).addScaledVector(hit.normal, depth * 0.5 + 0.008);
+      lamp.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), hit.normal);
+      lamp.name = 'brake-light-manual';
+      group.add(lamp);
+      brakeLights.push(lamp);
+    }
+    group.add(emptyReverse);
+    return { brakeLights, reverseLight: emptyReverse };
+  }
+
   /** Meilleure surface arrière à une hauteur donnée, en partant de l'aile. */
   const sideHit = (side: -1 | 1, yRatio: number) => {
     for (const xRatio of [0.62, 0.48, 0.34, 0.22]) {
@@ -830,7 +1306,7 @@ function buildFallbackCar(
     wheelGroups.push(wheel);
   }
 
-  const lamps = addRearLamps(group);
+  const lamps = addRearLamps(group, { mode: 'plates' }, wheelGroups);
   const brakeLights = lamps.brakeLights;
   const reverseLight = lamps.reverseLight;
 
@@ -1310,10 +1786,9 @@ export async function loadCarVisual(
   }
 
   // --- Lamps --------------------------------------------------------------
-  // Les optiques sont cuites dans la carrosserie et aucun modèle ne nomme de
-  // nœud de feu arrière. On en pose deux sur la façade mesurée par rayon, plus
-  // un feu de recul central : la plaque suit la courbure au lieu de flotter.
-  const lamps = addRearLamps(group);
+  // Les feux sont lus sur le modèle : matières d'optique ou pixels rouges de
+  // la carrosserie. Le repli pose deux plaques si rien n'est trouvé.
+  const lamps = addRearLamps(group, def.rearLamps, wheelGroups);
   const brakeLights = lamps.brakeLights;
   const reverseLight = lamps.reverseLight;
 
