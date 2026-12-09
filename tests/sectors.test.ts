@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SECTOR_COUNT, SectorTimer, formatDelta } from '../src/game/sectors.ts';
+import { SUZUKA_GATES, SUZUKA_SECTOR_NAMES, crossedSectorGate } from '../src/game/suzukaSectors.ts';
 import {
   PIT_LANE_X,
   PIT_THROATS,
@@ -66,6 +67,36 @@ test('les écarts se comparent au meilleur tour, en vert ou en rouge', () => {
   }
   assert.equal(formatDelta(2), '+2.000');
   assert.equal(formatDelta(-0.324), '−0.324');
+});
+
+test('un circuit à portes peut avoir plus de trois secteurs', () => {
+  const timer = SectorTimer.withSectorCount(9, null);
+  timer.arm();
+  for (let index = 0; index < 8; index++) {
+    for (let step = 0; step < 4; step++) timer.tick(2.5);
+    timer.closeSector();
+  }
+  assert.equal(Number(timer.snapshot().splits[0]!.time.toFixed(3)), 10);
+  timer.update(8, 0);
+  timer.completeLap(88);
+  const snapshot = timer.snapshot();
+  assert.equal(snapshot.count, 9);
+  assert.equal(snapshot.splits.length, 9);
+  const total = snapshot.splits.reduce((sum, split) => sum + (split?.time ?? 0), 0);
+  assert.equal(Number(total.toFixed(3)), 88);
+});
+
+test('les portes de Suzuka se ferment dans le sens de la course', () => {
+  assert.equal(SUZUKA_SECTOR_NAMES.length, SUZUKA_GATES.length + 1);
+  const gate = SUZUKA_GATES[0];
+  const before = { x: gate.x, y: gate.y, z: gate.z + 5 };
+  const after = { x: gate.x, y: gate.y, z: gate.z - 5 };
+  assert.equal(crossedSectorGate(before, after, gate), true);
+  // Le même segment à l'envers ne ferme rien.
+  assert.equal(crossedSectorGate(after, before, gate), false);
+  // Trop loin sur le côté, ou sur l'autre pont : aucune fermeture.
+  assert.equal(crossedSectorGate({ ...before, x: gate.x + 30 }, { ...after, x: gate.x + 30 }, gate), false);
+  assert.equal(crossedSectorGate({ ...before, y: gate.y + 12 }, { ...after, y: gate.y + 12 }, gate), false);
 });
 
 test('la voie des stands est derrière le muret et roulable', () => {

@@ -315,7 +315,7 @@ export function createBike(): BikeVisual {
   bike.add(plateNode);
   const plate = box([0.17, 0.2, 0.025], [0, 0, 0], paint);
   plateNode.add(plate);
-  plateNode.add(box([0.07, 0.045, 0.02], [0, 0.13, 0.005], tailMat));
+  plateNode.add(box([0.1, 0.055, 0.025], [0, 0.13, 0.005], tailMat));
   // The tail tidy that carries the plate: it is what scrapes on a bavette.
   bike.add(
     tube(

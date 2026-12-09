@@ -46,6 +46,156 @@ loader.setMeshoptDecoder(MeshoptDecoder);
 // BASE_URL keeps the models reachable at the dev root and under /SP95/ on Pages.
 const MODEL_ROOT = import.meta.env.BASE_URL;
 
+interface RearLampSet {
+  brakeLights: THREE.Mesh[];
+  reverseLight: THREE.Mesh;
+}
+
+/**
+ * Pose deux feux stop sur la façade arrière réelle d'une voiture.
+ *
+ * Les modèles du jeu n'ont pas de nœud de feu arrière : les optiques sont
+ * cuites dans la carrosserie, et une plaque posée derrière la boîte englobante
+ * flottait dans le vide dès que la face arrière était bombée. Ici on lance un
+ * rayon depuis l'arrière vers l'avant, à plusieurs hauteurs et largeurs, et on
+ * garde la première surface tournée vers l'arrière. Le feu est posé quelques
+ * millimètres devant ce point, aligné sur sa normale : il reste collé à la
+ * carrosserie, même sur une face inclinée.
+ */
+function addRearLamps(group: THREE.Group): RearLampSet {
+  const emptyReverse = new THREE.Mesh(
+    new THREE.BufferGeometry(),
+    new THREE.MeshStandardMaterial({ visible: false }),
+  );
+  emptyReverse.visible = false;
+
+  // Les roues sont des groupes : leurs maillages ne doivent pas arrêter le
+  // rayon, sinon le feu se pose sur le pneu au lieu de la carrosserie.
+  const body: THREE.Mesh[] = [];
+  for (const child of group.children) {
+    const mesh = child as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.visible) continue;
+    if (!mesh.geometry.attributes.position) continue;
+    const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    // Une vitre ou un phare transparent laisserait voir le feu à travers.
+    if (materials.some((material) => material?.transparent || /glass|window|vitre/i.test(material?.name ?? ''))) {
+      continue;
+    }
+    body.push(mesh);
+  }
+  if (!body.length) {
+    group.add(emptyReverse);
+    return { brakeLights: [], reverseLight: emptyReverse };
+  }
+
+  group.updateMatrixWorld(true);
+  const box = new THREE.Box3();
+  for (const mesh of body) box.expandByObject(mesh);
+  if (box.isEmpty()) {
+    group.add(emptyReverse);
+    return { brakeLights: [], reverseLight: emptyReverse };
+  }
+
+  const width = box.max.x - box.min.x;
+  const height = box.max.y - box.min.y;
+  const centreX = (box.min.x + box.max.x) / 2;
+  const halfWidth = width / 2;
+  const depth = 0.032;
+  const lampWidth = Math.max(0.14, Math.min(0.3, width * 0.18));
+  const lampHeight = Math.max(0.055, Math.min(0.11, lampWidth * 0.4));
+  const raycaster = new THREE.Raycaster();
+  const normal = new THREE.Vector3();
+
+  /** Première face arrière rencontrée à cette abscisse et cette hauteur. */
+  const rearAt = (x: number, y: number): { point: THREE.Vector3; normal: THREE.Vector3 } | null => {
+    raycaster.set(new THREE.Vector3(x, y, box.max.z + 1.5), new THREE.Vector3(0, 0, -1));
+    raycaster.far = 3.2;
+    const hits = raycaster.intersectObjects(body, false);
+    let best: { point: THREE.Vector3; normal: THREE.Vector3; z: number } | null = null;
+    for (const hit of hits) {
+      if (!hit.face) continue;
+      normal.copy(hit.face.normal).transformDirection(hit.object.matrixWorld).normalize();
+      // Une face presque parallèle au rayon est un flanc, pas l'arrière.
+      if (Math.abs(normal.z) < 0.15) continue;
+      // Le maillage est double face : on retourne la normale vers l'extérieur.
+      if (normal.z < 0) normal.negate();
+      if (!best || hit.point.z > best.z) {
+        best = { point: hit.point.clone(), normal: normal.clone(), z: hit.point.z };
+      }
+    }
+    return best ? { point: best.point, normal: best.normal } : null;
+  };
+
+  const brakeMaterial = new THREE.MeshStandardMaterial({
+    color: 0x350206,
+    emissive: 0xff1820,
+    emissiveIntensity: 0.55,
+    roughness: 0.3,
+    metalness: 0.04,
+  });
+  /** Meilleure surface arrière à une hauteur donnée, en partant de l'aile. */
+  const sideHit = (side: -1 | 1, yRatio: number) => {
+    for (const xRatio of [0.62, 0.48, 0.34, 0.22]) {
+      const hit = rearAt(centreX + side * halfWidth * xRatio, box.min.y + height * yRatio);
+      if (hit) return hit;
+    }
+    return null;
+  };
+
+  // Cherche la surface la plus haute de chaque côté : un feu posé sur le
+  // pare-chocs plutôt que sur la bande arrière se lit comme un feu de
+  // brouillard, pas comme un feu stop.
+  const brakeLights: THREE.Mesh[] = [];
+  let leftHit: { point: THREE.Vector3; normal: THREE.Vector3 } | null = null;
+  let rightHit: { point: THREE.Vector3; normal: THREE.Vector3 } | null = null;
+  for (const yRatio of [0.58, 0.52, 0.46, 0.4, 0.34]) {
+    const left = sideHit(-1, yRatio);
+    const right = sideHit(1, yRatio);
+    if (left) leftHit = left;
+    if (right) rightHit = right;
+    if (left && right) break;
+  }
+
+  for (const side of [-1, 1] as const) {
+    const hit = side < 0 ? leftHit : rightHit;
+    if (!hit) continue;
+    const lamp = new THREE.Mesh(new THREE.BoxGeometry(lampWidth, lampHeight, depth), brakeMaterial);
+    lamp.position.copy(hit.point).addScaledVector(hit.normal, depth * 0.5 + 0.008);
+    lamp.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), hit.normal);
+    lamp.name = side < 0 ? 'brake-light-left' : 'brake-light-right';
+    group.add(lamp);
+    brakeLights.push(lamp);
+  }
+
+  // Feu de recul blanc au centre. Il reste éteint tant que la marche arrière
+  // n'est pas engagée ; `updateCarVisual` monte son émission.
+  const reverseHit = rearAt(centreX, box.min.y + height * 0.5);
+  let reverseLight = emptyReverse;
+  if (reverseHit) {
+    const reverseMaterial = new THREE.MeshStandardMaterial({
+      color: 0xd8dde4,
+      emissive: 0xffffff,
+      emissiveIntensity: 0,
+      roughness: 0.35,
+      metalness: 0.02,
+    });
+    reverseLight = new THREE.Mesh(
+      new THREE.BoxGeometry(lampWidth * 0.48, lampHeight * 0.52, depth * 0.8),
+      reverseMaterial,
+    );
+    reverseLight.position
+      .copy(reverseHit.point)
+      .addScaledVector(reverseHit.normal, depth * 0.4 + 0.008);
+    reverseLight.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), reverseHit.normal);
+    reverseLight.name = 'reverse-light';
+    group.add(reverseLight);
+  } else {
+    group.add(reverseLight);
+  }
+
+  return { brakeLights, reverseLight };
+}
+
 /** Un maillage qui sent la roue : pneu, jante, moyeu, disque. */
 const NAMED_WHEEL_PARTS = /wheel|tyre|tire|tread|roue|jante|\brims?\b|rim|moyeu|hub/i;
 /** Ce qui ne tourne pas avec la roue : étrier, passage de roue, suspension. */
@@ -680,18 +830,15 @@ function buildFallbackCar(
     wheelGroups.push(wheel);
   }
 
-  const reverseLight = new THREE.Mesh(
-    new THREE.BufferGeometry(),
-    new THREE.MeshStandardMaterial({ visible: false }),
-  );
-  reverseLight.visible = false;
-  group.add(reverseLight);
+  const lamps = addRearLamps(group);
+  const brakeLights = lamps.brakeLights;
+  const reverseLight = lamps.reverseLight;
 
   return {
     group,
     wheels: wheelGroups,
     mounts: wheelGroups.map((wheel) => ({ x: wheel.position.x, z: wheel.position.z })),
-    brakeLights: [],
+    brakeLights,
     reverseLight,
     bodyFloor,
     setPaint: (color: number) => {
@@ -1163,20 +1310,12 @@ export async function loadCarVisual(
   }
 
   // --- Lamps --------------------------------------------------------------
-  // The three models bake their lamps into the bodywork: the Aventador and the
-  // i20 have no lamp nodes at all, and the RX-7's only emissive material is its
-  // headlights. Thin emissive quads used to be stuck a few millimetres behind
-  // the rear panel to fake brake lights, but on these shapes the panel curves
-  // away and they ended up hanging in the air behind the car. Nothing is added
-  // here now: the modelled lamps simply stay as they are. The procedural
-  // fallback keeps the lamps that are part of its own bodywork.
-  const brakeLights: THREE.Mesh[] = [];
-  const reverseLight = new THREE.Mesh(
-    new THREE.BufferGeometry(),
-    new THREE.MeshStandardMaterial({ visible: false }),
-  );
-  reverseLight.visible = false;
-  group.add(reverseLight);
+  // Les optiques sont cuites dans la carrosserie et aucun modèle ne nomme de
+  // nœud de feu arrière. On en pose deux sur la façade mesurée par rayon, plus
+  // un feu de recul central : la plaque suit la courbure au lieu de flotter.
+  const lamps = addRearLamps(group);
+  const brakeLights = lamps.brakeLights;
+  const reverseLight = lamps.reverseLight;
 
   const mounts = wheelGroups.map((wheel) => ({ x: wheel.position.x, z: wheel.position.z }));
   const modelRadius = frontRadius;

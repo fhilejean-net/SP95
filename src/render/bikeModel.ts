@@ -422,7 +422,7 @@ export async function loadBikeVisual(spec: BikeSpec): Promise<BikeVisual> {
     emissiveIntensity: 0.55,
     roughness: 0.4,
   });
-  const tailLight = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.04, 0.03), tailMat);
+  const tailLight = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.05, 0.03), tailMat);
   tailLight.position.set(0, 0.88, 0.72);
   bodyRig.add(tailLight);
 

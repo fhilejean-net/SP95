@@ -107,6 +107,25 @@ test('automatic gearbox climbs through the gears', () => {
   assert.ok(box.gear >= 3, `expected an upshift, still in gear ${box.gear}`);
 });
 
+test('manual gearbox holds a gear and shifts only on request', () => {
+  const box = new Drivetrain();
+  box.setManual(true);
+  // À cette vitesse, la boîte automatique monterait. En manuel, elle reste en
+  // première : c'est justement le cas du wheelspin bloqué au rupteur.
+  for (let i = 0; i < 60; i++) box.update(TICK, 60 / 0.34, 1, 0, 60, 60);
+  assert.equal(box.gear, 1, 'manual box should not upshift on its own');
+  assert.equal(box.shiftUp(), true);
+  assert.equal(box.gear, 2);
+  box.shiftTimer = 0;
+  // Le rétrogradage est refusé si le rapport inférieur dépasserait la zone rouge.
+  box.gear = 6;
+  assert.equal(box.shiftDown(80), false);
+  assert.equal(box.gear, 6);
+  box.gear = 2;
+  assert.equal(box.shiftDown(0), true);
+  assert.equal(box.gear, 1);
+});
+
 test('rear-wheel-drive car accelerates, tracks straight and stops', async () => {
   const world = await makeWorld();
   const car = new Vehicle(world, { x: 0, y: 0.9, z: 0, heading: 0 });

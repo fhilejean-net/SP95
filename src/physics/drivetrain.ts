@@ -68,6 +68,8 @@ export class Drivetrain {
   gear = 1;
   rpm = SPORT_DRIVETRAIN.idleRpm;
   shiftTimer = 0;
+  /** Boîte manuelle : les passages automatiques sont coupés. */
+  manual = false;
   private reverseHold = 0;
   private gearTimer = 0;
   private limiterPhase = 0;
@@ -90,6 +92,49 @@ export class Drivetrain {
     this.reverseHold = 0;
     this.gearTimer = 0;
     this.limiterPhase = 0;
+  }
+
+  /** Passe la boîte en manuel ou en automatique sans changer de rapport. */
+  setManual(on: boolean): void {
+    this.manual = on;
+    this.shiftTimer = 0;
+    this.gearTimer = 0;
+  }
+
+  /**
+   * Monte un rapport. En manuel seulement : sur une boîte automatique, le
+   * levier ne doit pas court-circuiter la logique de passage.
+   */
+  shiftUp(): boolean {
+    if (!this.manual || this.shiftTimer > 0) return false;
+    if (this.gear < 1) {
+      this.gear = 1;
+    } else if (this.gear < this.config.ratios.length) {
+      this.gear += 1;
+    } else {
+      return false;
+    }
+    this.shiftTimer = 0.14;
+    this.gearTimer = 0;
+    return true;
+  }
+
+  /**
+   * Descend un rapport, avec la protection du surrégime : un rapport trop
+   * court à cette vitesse ferait tourner le moteur au-delà de la zone rouge.
+   * La vitesse est celle de la caisse, pas celle des roues qui patinent.
+   */
+  shiftDown(speedMs: number): boolean {
+    if (!this.manual || this.shiftTimer > 0 || this.gear <= 1) return false;
+    const lower = this.gear - 1;
+    const ratio = this.config.ratios[lower - 1] * this.config.finalDrive;
+    const roadRpm =
+      (Math.abs(speedMs) * 60 * ratio) / (2 * Math.PI * this.config.wheelRadius);
+    if (roadRpm > this.config.redlineRpm - 120) return false;
+    this.gear = lower;
+    this.shiftTimer = 0.14;
+    this.gearTimer = 0;
+    return true;
   }
 
   /**
@@ -183,7 +228,7 @@ export class Drivetrain {
     // reflected inertia through first gear while the car pulls away.
     const clutchSlip = Math.min(1, Math.max(0, (launchRpm - gearedRpm) / 900));
 
-    if (this.shiftTimer <= 0 && this.gear > 0 && this.gearTimer > MIN_GEAR_TIME) {
+    if (!this.manual && this.shiftTimer <= 0 && this.gear > 0 && this.gearTimer > MIN_GEAR_TIME) {
       const rolling = groundSpeed > 2.5;
       // What the engine would turn at this road speed in this gear. Shifting on
       // the driven-wheel rpm let a spinning rear tyre -- a launch, a burnout, a

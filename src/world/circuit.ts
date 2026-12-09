@@ -21,6 +21,7 @@ import {
   type SurfaceKind,
 } from './layout.ts';
 import { GROUP_GROUND, GROUP_WORLD } from '../physics/vehicle.ts';
+import { buildSuzukaTrees } from './circuitTrees.ts';
 import { createAsphaltTexture } from '../render/materials.ts';
 import { loadGlb, prefetchGlb } from '../render/glbCache.ts';
 import {
@@ -1427,6 +1428,19 @@ export async function buildCircuit(
     z: spawnZ,
     heading: START_LOCAL.heading + CIRCUIT.yaw,
   };
+
+  // 8. Forêt de Suzuka : le relevé livre ses arbres en plaques vertes dans un
+  // seul maillage. On masque ce maillage (son collider est déjà posé) et on
+  // replante les mêmes positions en vrais arbres low-poly instanciés.
+  const forest = buildSuzukaTrees(scene, root);
+  if (forest) {
+    triangles += forest.triangles;
+    meshes += (forest.broadleaf > 0 ? 1 : 0) + (forest.conifer > 0 ? 1 : 0);
+    console.log(
+      `Arbres : ${forest.trees} arbres 3D plantés sur ${forest.components} plaques ` +
+        `(${forest.broadleaf} feuillus, ${forest.conifer} conifères)`,
+    );
+  }
 
   // Diagnostic des scripts de test (voir scripts/probe-*.mjs) : le classement
   // des maillages, tel qu'il a servi à bâtir le collider.

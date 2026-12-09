@@ -688,7 +688,9 @@ button.primary {
 }
 
 #tcs-chip,
-#abs-chip {
+#abs-chip,
+#gear-mode-chip,
+.gear-shift {
   display: inline-block;
   margin-top: 9px;
   padding: 3px 8px;
@@ -707,13 +709,28 @@ button.primary {
 }
 
 #tcs-chip:hover,
-#abs-chip:hover {
+#abs-chip:hover,
+#gear-mode-chip:hover,
+.gear-shift:hover {
   border-color: var(--accent);
   opacity: 1;
 }
 
-#abs-chip {
+#abs-chip,
+#gear-mode-chip,
+.gear-shift {
   margin-left: 6px;
+}
+
+#gear-mode-chip.manual {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.gear-shift {
+  min-width: 26px;
+  font-size: 13px;
+  line-height: 1;
 }
 
 #tcs-chip.off,
@@ -830,6 +847,9 @@ button.primary {
   right: 26px;
   top: 282px;
   width: 190px;
+  max-height: calc(100vh - 300px);
+  overflow-y: auto;
+  scrollbar-width: thin;
   padding: 10px 12px 8px;
   border-radius: 14px;
   background: var(--panel);
@@ -860,17 +880,25 @@ button.primary {
 
 .sector-row {
   display: grid;
-  grid-template-columns: 20px 1fr 64px;
+  grid-template-columns: 46px minmax(0, 1fr) 54px;
   align-items: baseline;
   gap: 4px;
-  padding: 2px 0;
+  padding: 1px 0;
   border-top: 1px solid rgba(255, 255, 255, 0.06);
 }
 
 .sector-row .sector-name {
   color: var(--muted);
   font-size: 10px;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sector-row .sector-time,
+.sector-row .sector-delta {
+  white-space: nowrap;
 }
 
 .sector-row .sector-time {
@@ -1138,7 +1166,7 @@ body.touch #abs-chip {
   }
 
   .sector-row {
-    grid-template-columns: 18px 1fr 54px;
+    grid-template-columns: 42px minmax(0, 1fr) 46px;
   }
 
   #drift-lap-panel {
@@ -1258,7 +1286,7 @@ body.touch #abs-chip {
   }
   #speed-value { font-size: 38px; }
   #speed-unit { font-size: 8px; letter-spacing: 0.1em; }
-  #tcs-chip, #abs-chip { padding: 3px 6px; font-size: 8px; }
+  #tcs-chip, #abs-chip, #gear-mode-chip, .gear-shift { padding: 3px 6px; font-size: 8px; }
   #rpm-max { display: none; }
   body.touch #drive-modes button { padding: 6px 5px; font-size: 7.5px; }
   body.touch #race-panel { padding: 7px 9px; }

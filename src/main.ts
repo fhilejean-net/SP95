@@ -122,6 +122,7 @@ import { Showroom } from './game/showroom.ts';
 import { Chrono, formatLap } from './game/chrono.ts';
 import { ColStage } from './game/colStage.ts';
 import { SectorTimer } from './game/sectors.ts';
+import { SUZUKA_GATES, SUZUKA_SECTOR_NAMES, crossedSectorGate } from './game/suzukaSectors.ts';
 import { PRESETS, loadSetup, resolveSpec, saveSetup, type Setup } from './game/tuning.ts';
 
 const FIXED = 1 / 120;
@@ -369,8 +370,14 @@ async function boot() {
   let circuit: CircuitHandles | null = null;
   /** Chrono de la piste : seulement là où il y a une piste. */
   let chrono: Chrono | null = null;
-  /** Les trois secteurs du tour, sur le circuit dessiné par le jeu. */
+  /** Les secteurs du tour, sur le circuit dessiné par le jeu. */
   let sectors: SectorTimer | null = null;
+  /** Prochaine porte de Suzuka à franchir, et position de l'image précédente. */
+  let nextSectorGate = 0;
+  const previousSectorPosition = new THREE.Vector3();
+  /** Le dernier tour reste affiché deux secondes après la ligne. */
+  let heldSectors: ReturnType<SectorTimer['snapshot']> | null = null;
+  let sectorHold = 0;
   if (SUZUKA_MAP) {
     await setLoading(0.26, 'Pose du circuit de Suzuka…');
     circuit = await buildCircuit(scene, world, {
@@ -393,6 +400,10 @@ async function boot() {
       },
       'sp95.chrono.suzuka',
     );
+    // Suzuka a ses propres portes : huit sorties de virage ferment huit
+    // secteurs, la ligne ferme le neuvième. Un découpage en pourcentage ne
+    // suivrait pas les virages de ce modèle.
+    sectors = SectorTimer.withSectorCount(SUZUKA_GATES.length + 1, 'sp95.sectors.suzuka');
   } else if (FLAT_MAP) {
     await setLoading(0.26, 'Construction du circuit SP95…');
     const flat = buildFlatCircuit(scene, world, {
@@ -640,6 +651,8 @@ async function boot() {
   let ridingBike = false;
   let tcsEnabled = loadTcs();
   let absEnabled = loadAbs();
+  /** Boîte manuelle partagée par la voiture et la moto. */
+  let manualGearbox = false;
   vehicle.tcsEnabled = tcsEnabled;
   vehicle.absEnabled = absEnabled;
   // The model is the real thing when it loads; the lofted shell stays as a
@@ -1055,6 +1068,8 @@ async function boot() {
   if (mollendruz) hud.setCircuit(mollendruz.route.samples, false);
   hud.setRedline(spec.redlineRpm);
   hud.setVehicle('car');
+  if (SUZUKA_MAP) hud.setSectorNames(SUZUKA_SECTOR_NAMES);
+  hud.setGearMode(manualGearbox);
   setTcs(tcsEnabled, false);
   setAbs(absEnabled, false);
   const audio = new CarAudio();
@@ -1342,6 +1357,9 @@ async function boot() {
     timedLap = Boolean(chrono) && wanted === 'free' && target === 'circuit';
     if (timedLap) chrono?.reset();
     sectors?.reset();
+    nextSectorGate = 0;
+    heldSectors = null;
+    sectorHold = 0;
     refreshScoringPanels();
     hud.setMode(wanted, TRACK_LABEL);
     input.clear();
@@ -1419,6 +1437,9 @@ async function boot() {
     colStage?.reset();
     if (timedLap) chrono?.reset();
     sectors?.reset();
+    nextSectorGate = 0;
+    heldSectors = null;
+    sectorHold = 0;
     hud.flash('Réapparition', { duration: 700 });
   }
 
@@ -1649,6 +1670,30 @@ async function boot() {
         duration: 1100,
       });
     }
+  }
+
+  /**
+   * Boîte manuelle : la voiture et la moto partagent le mode. Les passages
+   * automatiques sont alors coupés, et E / F (ou RB / LB) montent et descendent.
+   */
+  function setManualGearbox(enabled: boolean, announce = true): void {
+    manualGearbox = enabled;
+    vehicle.drivetrain.setManual(enabled);
+    hud.setGearMode(enabled);
+    if (announce) {
+      hud.flash(enabled ? 'Boîte manuelle' : 'Boîte automatique', {
+        accent: enabled,
+        duration: 1000,
+      });
+    }
+  }
+
+  /** Un cran de boîte, dans le sens demandé, avec la protection au rétrogradage. */
+  function shiftGear(direction: -1 | 1): void {
+    if (!manualGearbox) return;
+    const speed = Math.abs(vehicle.telemetryState.speed);
+    if (direction > 0) vehicle.drivetrain.shiftUp();
+    else vehicle.drivetrain.shiftDown(speed);
   }
 
   /** Rebuilds the car with the garage setup, keeping where it stands. */
@@ -2000,6 +2045,18 @@ async function boot() {
     (event.currentTarget as HTMLElement).blur();
     setAbs(!absEnabled);
   });
+  document.getElementById('gear-mode-chip')?.addEventListener('click', (event) => {
+    (event.currentTarget as HTMLElement).blur();
+    setManualGearbox(!manualGearbox);
+  });
+  document.getElementById('gear-up')?.addEventListener('click', (event) => {
+    (event.currentTarget as HTMLElement).blur();
+    shiftGear(1);
+  });
+  document.getElementById('gear-down')?.addEventListener('click', (event) => {
+    (event.currentTarget as HTMLElement).blur();
+    shiftGear(-1);
+  });
   /** Dumps the clutch: the kick, then the clack of the lever letting go. */
   function triggerWheelie(): void {
     if (!ridingBike || !bike) return;
@@ -2284,6 +2341,11 @@ async function boot() {
       physPrevious.qy = before.rotation.y;
       physPrevious.qz = before.rotation.z;
       physPrevious.qw = before.rotation.w;
+      // Le mode peut changer en cours de partie, et la moto arrive plus tard :
+      // on recale la boîte du véhicule actif avant chaque pas de physique.
+      if (vehicle.drivetrain.manual !== manualGearbox) {
+        vehicle.drivetrain.setManual(manualGearbox);
+      }
       vehicle.step(FIXED, carInput, world);
       const preContact = vehicle.body.linvel();
       world.step();
@@ -2426,12 +2488,45 @@ async function boot() {
       const pos = vehicle.position;
       const chronoEvent = chrono.update(dt, pos.x, pos.z, telemetry.speed);
       if (sectors) {
-        if (chronoEvent === 'start') sectors.arm();
-        // Distance depuis la ligne, ramenée dans [0, longueur du tour).
-        const covered = trackDistanceAt(pos.x, pos.z) - CHRONO_LINE_OFFSET;
-        const lapDistance = ((covered % TRACK.length) + TRACK.length) % TRACK.length;
-        sectors.update(dt, lapDistance);
-        if (chronoEvent === 'lap') sectors.completeLap(chrono.last);
+        if (chronoEvent === 'start') {
+          sectors.arm();
+          nextSectorGate = 0;
+          heldSectors = null;
+          sectorHold = 0;
+        }
+        if (SUZUKA_MAP) {
+          // Suzuka se mesure par portes, pas par distance : le modèle n'a pas
+          // d'axe de piste continu. `tick` compte le temps, la porte le coupe.
+          sectors.tick(dt);
+          // On teste le segment parcouru depuis l'image précédente pour ne pas
+          // rater une porte à grande vitesse.
+          const gate = SUZUKA_GATES[nextSectorGate];
+          if (chronoEvent !== 'start' && gate && crossedSectorGate(previousSectorPosition, pos, gate)) {
+            sectors.closeSector();
+            nextSectorGate += 1;
+          }
+          previousSectorPosition.set(pos.x, pos.y, pos.z);
+        } else {
+          // Distance depuis la ligne, ramenée dans [0, longueur du tour).
+          const covered = trackDistanceAt(pos.x, pos.z) - CHRONO_LINE_OFFSET;
+          const lapDistance = ((covered % TRACK.length) + TRACK.length) % TRACK.length;
+          sectors.update(dt, lapDistance);
+        }
+        if (chronoEvent === 'lap') {
+          sectors.completeLap(chrono.last);
+          // Le dernier secteur se ferme sur la ligne : on garde le tour
+          // complet affiché deux secondes, sinon son écart disparaîtrait
+          // avant d'être lisible. Le tour suivant court déjà.
+          heldSectors = sectors.snapshot();
+          sectorHold = 2.2;
+          sectors.arm();
+          nextSectorGate = 0;
+          previousSectorPosition.set(pos.x, pos.y, pos.z);
+        }
+      }
+      if (sectorHold > 0) {
+        sectorHold = Math.max(0, sectorHold - dt);
+        if (sectorHold === 0) heldSectors = null;
       }
       if (chronoEvent === 'start') {
         driftLapBase = drift.total;
@@ -2971,7 +3066,7 @@ async function boot() {
         hud.updateDriftLap(drift.total - driftLapBase, driftBestLap);
       } else {
         hud.updateChrono(chrono.lap, chrono.current, chrono.best);
-        if (sectors) hud.updateSectors(sectors.snapshot());
+        if (sectors) hud.updateSectors(heldSectors ?? sectors.snapshot());
       }
     }
 
@@ -3041,6 +3136,15 @@ async function boot() {
     if (input.consume('mute')) audio.setMuted(!audio.isMuted);
     if (input.consume('tcs') && mode !== 'menu' && !ridingBike) setTcs(!tcsEnabled);
     if (input.consume('abs') && mode !== 'menu' && !ridingBike) setAbs(!absEnabled);
+    if (input.consume('manual') && mode !== 'menu' && !paused) {
+      setManualGearbox(!manualGearbox);
+    }
+    const shiftUp = input.consume('shiftUp');
+    const shiftDown = input.consume('shiftDown');
+    if (!paused && !replay && mode !== 'menu') {
+      if (shiftUp) shiftGear(1);
+      if (shiftDown) shiftGear(-1);
+    }
     if (input.consume('wet') && mode !== 'menu') {
       setWetRoad(!isWetRoad());
       applyWetLook(isWetRoad());

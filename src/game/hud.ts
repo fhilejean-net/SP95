@@ -29,13 +29,15 @@ export class Hud {
   private raceBest = el('race-best');
   private sectorPanel = el('sector-panel');
   private sectorRef = el('sector-ref');
-  private sectorRows = [1, 2, 3].map((index) => el(`sector-row-${index}`));
-  /** Les trois lignes et leurs deux cellules, résolues une fois pour toutes. */
-  private sectorCells = this.sectorRows.map((row) => ({
-    row,
-    time: row.querySelector('.sector-time') as HTMLSpanElement | null,
-    delta: row.querySelector('.sector-delta') as HTMLSpanElement | null,
-  }));
+  private sectorRowsContainer = el('sector-rows');
+  /** Les lignes sont créées selon le circuit : trois sur la piste plate, neuf sur Suzuka. */
+  private sectorRows: HTMLElement[] = [];
+  private sectorCells: {
+    row: HTMLElement;
+    time: HTMLSpanElement | null;
+    delta: HTMLSpanElement | null;
+  }[] = [];
+  private sectorNames: string[] = [];
   private driftLapPanel = el('drift-lap-panel');
   private driftLapPoints = el('drift-lap-points');
   private driftLapRef = el('drift-lap-ref');
@@ -55,6 +57,9 @@ export class Hud {
   private bikePreset = el('bike-preset');
   private tcsChip = el('tcs-chip');
   private absChip = el('abs-chip');
+  private gearModeChip = el('gear-mode-chip');
+  private gearUp = el('gear-up');
+  private gearDown = el('gear-down');
   private wheelieChip = el('wheelie-chip');
   private hint = el('hint');
   private speedValue = el('speed-value');
@@ -94,6 +99,17 @@ export class Hud {
   private mapOffsetZ = 0;
 
   constructor() {
+    // Les trois lignes du HTML servent de base ; les circuits plus longs en
+    // ajoutent, sans recréer celles qui existent déjà.
+    this.sectorRows = Array.from(
+      this.sectorRowsContainer.querySelectorAll<HTMLElement>('.sector-row'),
+    );
+    this.sectorCells = this.sectorRows.map((row) => ({
+      row,
+      time: row.querySelector('.sector-time') as HTMLSpanElement | null,
+      delta: row.querySelector('.sector-delta') as HTMLSpanElement | null,
+    }));
+    this.ensureSectorRows(3);
     this.minimapBase = document.createElement('canvas');
     this.minimapBase.width = this.minimap.width;
     this.minimapBase.height = this.minimap.height;
@@ -352,8 +368,8 @@ export class Hud {
     // le bandeau disparaît avec les autres commandes de caisse.
     document.getElementById('drive-modes')?.classList.toggle('hidden', bike);
     this.hint.textContent = bike
-      ? 'Espace tenu = wheelie · gaz pour monter · S frein · C caméra · Échap menu'
-      : 'ZQSD conduire · Espace frein à main · T antipatinage · Souris caméra · Échap menu';
+      ? 'Espace tenu = wheelie · gaz pour monter · E/F vitesse · J auto/manuel · S frein · C caméra · Échap menu'
+      : 'ZQSD conduire · E/F vitesse · J auto/manuel · Espace frein à main · T antipatinage · Souris caméra · Échap menu';
     // On a bike the handbrake button has nothing to pull: it becomes the
     // one-touch wheelie, right where the thumb already is.
     const touch = document.getElementById('touch-handbrake');
@@ -403,6 +419,17 @@ export class Hud {
     this.bikePreset.textContent = label;
   }
 
+  /** Le témoin de boîte : AUTO en automatique, MANUEL en manuel. */
+  setGearMode(manual: boolean): void {
+    this.gearModeChip.textContent = manual ? 'MANUEL' : 'AUTO';
+    this.gearModeChip.classList.toggle('manual', manual);
+    this.gearModeChip.title = manual
+      ? 'Boîte manuelle — E / F pour monter et descendre, J pour revenir en auto'
+      : 'Boîte automatique — J pour passer en manuel';
+    this.gearUp.classList.toggle('hidden', !manual);
+    this.gearDown.classList.toggle('hidden', !manual);
+  }
+
   /** The assist is on unless the driver turned it off: the chip shows both. */
   setTcs(enabled: boolean): void {
     this.tcsChip.classList.toggle('off', !enabled);
@@ -442,12 +469,50 @@ export class Hud {
     this.sectorPanel.classList.toggle('hidden', !on);
   }
 
+  /** Noms des virages : ils remplacent « S1, S2… » quand le circuit les fournit. */
+  setSectorNames(names: string[]): void {
+    this.sectorNames = names.slice();
+    for (const [index, row] of this.sectorRows.entries()) {
+      const label = row.querySelector('.sector-name');
+      if (label) label.textContent = this.sectorNames[index] ?? `S${index + 1}`;
+      row.title = this.sectorNames[index] ?? `Secteur ${index + 1}`;
+    }
+  }
+
+  /** Crée ou retire des lignes pour suivre le nombre de secteurs du circuit. */
+  private ensureSectorRows(count: number): void {
+    while (this.sectorRows.length < count) {
+      const index = this.sectorRows.length;
+      const row = document.createElement('div');
+      row.className = 'sector-row';
+      row.id = `sector-row-${index + 1}`;
+      row.innerHTML =
+        '<span class="sector-name"></span><span class="sector-time">—</span>' +
+        '<span class="sector-delta"></span>';
+      const label = row.querySelector('.sector-name');
+      if (label) label.textContent = this.sectorNames[index] ?? `S${index + 1}`;
+      row.title = this.sectorNames[index] ?? `Secteur ${index + 1}`;
+      this.sectorRowsContainer.append(row);
+      this.sectorRows.push(row);
+      this.sectorCells.push({
+        row,
+        time: row.querySelector('.sector-time') as HTMLSpanElement | null,
+        delta: row.querySelector('.sector-delta') as HTMLSpanElement | null,
+      });
+    }
+    while (this.sectorRows.length > count) {
+      this.sectorRows.pop()?.remove();
+      this.sectorCells.pop();
+    }
+  }
+
   /**
-   * Trois lignes, une par secteur : le temps bouclé et l'écart au meilleur tour
-   * du même secteur, en vert quand on gagne, en rouge quand on perd. Le secteur
-   * en cours affiche son temps qui court.
+   * Une ligne par secteur : le temps bouclé et l'écart au meilleur tour du même
+   * secteur, en vert quand on gagne, en rouge quand on perd. Le secteur en cours
+   * affiche son temps qui court.
    */
   updateSectors(snapshot: SectorSnapshot): void {
+    this.ensureSectorRows(snapshot.count);
     this.sectorRef.textContent =
       snapshot.reference === null ? 'réf. —' : `réf. ${Race.formatTime(snapshot.reference)}`;
     for (const [index, { row, time, delta }] of this.sectorCells.entries()) {

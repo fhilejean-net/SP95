@@ -36,7 +36,7 @@ interface StoredSectors {
 }
 
 export class SectorTimer {
-  readonly count = SECTOR_COUNT;
+  readonly count: number;
   private readonly boundaries: number[];
   private readonly storageKey: string | null;
   private splits: (number | null)[] = [];
@@ -46,32 +46,67 @@ export class SectorTimer {
   private bestSplits: number[] | null = null;
 
   /**
-   * `length` est la longueur du tour en mètres : les frontières tombent au
-   * tiers et aux deux tiers. Elles restent ainsi sur les mêmes virages d'un
-   * tour à l'autre, quel que soit le temps mis à les atteindre.
+   * `length` est la longueur du tour en mètres : par défaut les frontières
+   * tombent au tiers et aux deux tiers. Un circuit peut passer ses propres
+   * frontières (Suzuka) ; le nombre de secteurs suit alors ce tableau.
    */
-  constructor(length: number, storageKey: string | null = null) {
+  constructor(length: number, storageKey: string | null = null, boundaries?: number[]) {
     this.storageKey = storageKey;
-    this.boundaries = [];
-    for (let i = 1; i < SECTOR_COUNT; i++) {
-      this.boundaries.push((length * i) / SECTOR_COUNT);
+    if (boundaries && boundaries.length > 0) {
+      this.boundaries = boundaries.slice();
+    } else {
+      this.boundaries = [];
+      for (let i = 1; i < SECTOR_COUNT; i++) {
+        this.boundaries.push((length * i) / SECTOR_COUNT);
+      }
     }
-    this.splits = new Array(SECTOR_COUNT).fill(null);
+    this.count = this.boundaries.length + 1;
+    this.splits = new Array(this.count).fill(null);
     this.read();
+  }
+
+  /**
+   * Chrono à portes : le circuit ferme chaque secteur quand il franchit la
+   * porte correspondante. Les frontières ne servent alors pas au découpage.
+   */
+  static withSectorCount(count: number, storageKey: string | null = null): SectorTimer {
+    const boundaries = Array.from({ length: Math.max(1, count - 1) }, (_, index) => index + 1);
+    return new SectorTimer(1, storageKey, boundaries);
   }
 
   /** Chrono lancé : un tour commence, les secteurs aussi. */
   arm(): void {
     this.running = 0;
     this.partial = 0;
-    this.splits = new Array(SECTOR_COUNT).fill(null);
+    this.splits = new Array(this.count).fill(null);
   }
 
   /** Chrono remis à zéro (respawn, changement de carte). */
   reset(): void {
     this.running = -1;
     this.partial = 0;
-    this.splits = new Array(SECTOR_COUNT).fill(null);
+    this.splits = new Array(this.count).fill(null);
+  }
+
+  /**
+   * Avance le secteur en cours sans frontière de distance. C'est l'horloge des
+   * circuits à portes : la porte décide de la coupure, `tick` compte le temps.
+   */
+  tick(dt: number): void {
+    if (this.running >= 0) this.partial += Math.max(0, dt);
+  }
+
+  /**
+   * Ferme le secteur en cours au franchissement d'une porte. Renvoie l'indice
+   * fermé, ou `null` si le tour est arrêté ou si le dernier secteur court déjà.
+   */
+  closeSector(): number | null {
+    if (this.running < 0 || this.running >= this.count - 1) return null;
+    const closed = this.running;
+    this.splits[closed] = this.partial;
+    this.running += 1;
+    this.partial = 0;
+    return closed;
   }
 
   /**
@@ -149,7 +184,7 @@ export class SectorTimer {
       if (!raw) return;
       const parsed = JSON.parse(raw) as StoredSectors;
       if (!Number.isFinite(parsed.lap)) return;
-      if (!Array.isArray(parsed.splits) || parsed.splits.length !== SECTOR_COUNT) return;
+      if (!Array.isArray(parsed.splits) || parsed.splits.length !== this.count) return;
       if (!parsed.splits.every((value) => Number.isFinite(value))) return;
       this.reference = parsed.lap;
       this.bestSplits = parsed.splits.slice();

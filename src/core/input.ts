@@ -19,6 +19,9 @@ type Action =
   | 'tcs'
   | 'abs'
   | 'wheelie'
+  | 'shiftUp'
+  | 'shiftDown'
+  | 'manual'
   | 'camera'
   | 'wet'
   | 'replay';
@@ -34,6 +37,8 @@ export class InputManager {
   private riderLeanSmooth = 0;
   /** Bouton de wheelie maintenu depuis le HUD (souris ou doigt). */
   private wheelieHeld = false;
+  /** Boutons de manette déjà lus, pour ne réagir qu'au front montant. */
+  private padButtons: boolean[] = [];
   private gamepadIndex: number | null = null;
 
   orbitYaw = 0;
@@ -73,6 +78,9 @@ export class InputManager {
         if (e.code === 'KeyH') this.pendingActions.add('help');
         if (e.code === 'KeyT') this.pendingActions.add('tcs');
         if (e.code === 'KeyB') this.pendingActions.add('abs');
+        if (e.code === 'KeyE') this.pendingActions.add('shiftUp');
+        if (e.code === 'KeyF') this.pendingActions.add('shiftDown');
+        if (e.code === 'KeyJ') this.pendingActions.add('manual');
         if (e.code === 'KeyC') this.pendingActions.add('camera');
         if (e.code === 'KeyG') this.pendingActions.add('wet');
         if (e.code === 'KeyV') this.pendingActions.add('replay');
@@ -217,6 +225,14 @@ export class InputManager {
     return 0;
   }
 
+  /** Front montant d'un bouton de manette, pour les commandes ponctuelles. */
+  private padEdge(pad: Gamepad | null, index: number): boolean {
+    const pressed = pad?.buttons[index]?.pressed ?? false;
+    const previous = this.padButtons[index] ?? false;
+    this.padButtons[index] = pressed;
+    return pressed && !previous;
+  }
+
   /** Raw key state, for controls that act while the key is held. */
   isDown(code: string): boolean {
     return this.keys.has(code);
@@ -236,6 +252,10 @@ export class InputManager {
     }
 
     const activePad = this.gamepadIndex !== null ? (navigator.getGamepads()[this.gamepadIndex] ?? null) : null;
+    // RB / LB montent et descendent un rapport ; Y bascule auto / manuel.
+    if (this.padEdge(activePad, 5)) this.pendingActions.add('shiftUp');
+    if (this.padEdge(activePad, 4)) this.pendingActions.add('shiftDown');
+    if (this.padEdge(activePad, 3)) this.pendingActions.add('manual');
 
     let steerTarget = 0;
     if (this.keys.has('KeyA') || this.keys.has('KeyQ') || this.keys.has('ArrowLeft')) steerTarget -= 1;
@@ -312,6 +332,7 @@ export class InputManager {
     this.keys.clear();
     this.pendingActions.clear();
     this.wheelieHeld = false;
+    this.padButtons = [];
     this.riderLeanSmooth = 0;
     this.touchLeft = false;
     this.touchRight = false;
