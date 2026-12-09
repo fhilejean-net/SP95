@@ -125,7 +125,17 @@ export class Drivetrain {
    * La vitesse est celle de la caisse, pas celle des roues qui patinent.
    */
   shiftDown(speedMs: number): boolean {
-    if (!this.manual || this.shiftTimer > 0 || this.gear <= 1) return false;
+    if (!this.manual || this.shiftTimer > 0) return false;
+    if (this.gear === 1) {
+      // En manuel, la marche arrière se passe au levier : F à l'arrêt. Elle
+      // n'est pas choisie par le frein comme sur une boîte automatique.
+      if (this.config.allowReverse === false || Math.abs(speedMs) > 0.8) return false;
+      this.gear = -1;
+      this.shiftTimer = 0.14;
+      this.gearTimer = 0;
+      return true;
+    }
+    if (this.gear <= 0) return false;
     const lower = this.gear - 1;
     const ratio = this.config.ratios[lower - 1] * this.config.finalDrive;
     const roadRpm =
@@ -168,7 +178,9 @@ export class Drivetrain {
     // Reverse is a gear you engage at a standstill, like holding the pedal on an
     // automatic: it never engages while the car is still rolling.
     if (this.gear > 0) {
-      if (cfg.allowReverse === false) {
+      if (cfg.allowReverse === false || this.manual) {
+        // En manuel, le frein ne choisit jamais un rapport : R se passe au
+        // levier (F à l'arrêt).
         this.reverseHold = 0;
       } else if (Math.abs(speedMs) < 0.9 && brake > 0.35 && throttle < 0.12) {
         this.reverseHold += dt;
@@ -192,8 +204,10 @@ export class Drivetrain {
       }
     }
 
-    if (this.gear > 1 && Math.abs(speedMs) < 1.2) {
-      // Rolling to a stop: fall back to first, no shift delay needed.
+    if (!this.manual && this.gear > 1 && Math.abs(speedMs) < 1.2) {
+      // Rolling to a stop: fall back to first, no shift delay needed. En
+      // manuel, ce choix appartient au pilote : sinon le passage en seconde
+      // demandé à basse vitesse était annulé à l'image suivante.
       this.gear = 1;
       this.gearTimer = 0;
     }

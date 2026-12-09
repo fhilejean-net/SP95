@@ -424,7 +424,7 @@ export class Hud {
     this.gearModeChip.textContent = manual ? 'MANUEL' : 'AUTO';
     this.gearModeChip.classList.toggle('manual', manual);
     this.gearModeChip.title = manual
-      ? 'Boîte manuelle — E / F pour monter et descendre, J pour revenir en auto'
+      ? 'Boîte manuelle — E / F pour monter et descendre, F à l’arrêt pour la marche arrière, J pour revenir en auto'
       : 'Boîte automatique — J pour passer en manuel';
     this.gearUp.classList.toggle('hidden', !manual);
     this.gearDown.classList.toggle('hidden', !manual);

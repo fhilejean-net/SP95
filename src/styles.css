@@ -1306,6 +1306,11 @@ body.touch #abs-chip {
     left: min(180px, 52vw);
     right: auto;
   }
+  /* Neuf lignes ne tiennent pas dans 320 px de haut : le panneau défile au
+     lieu de se réduire à une bande de vingt pixels. */
+  #sector-panel {
+    max-height: calc(100vh - 150px);
+  }
 }
 
 @media (max-height: 500px) and (max-width: 860px) {

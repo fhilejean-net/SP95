@@ -137,17 +137,25 @@ export class SectorTimer {
   completeLap(lapTime: number): void {
     if (this.running < 0) return;
     let sum = 0;
+    let complete = true;
     for (let i = 0; i < this.count - 1; i++) {
-      if (this.splits[i] === null) this.splits[i] = Math.max(0, this.partial);
-      sum += this.splits[i]!;
+      // Une porte manquée (coupe, tête-à-queue, dépannage) laisse son secteur
+      // sans temps. On n'invente pas un split : le tour ne peut pas devenir la
+      // référence, sinon les écarts suivants comparent à un faux meilleur tour.
+      if (this.splits[i] === null) {
+        complete = false;
+      } else {
+        sum += this.splits[i]!;
+      }
     }
-    this.splits[this.count - 1] = Math.max(0, lapTime - sum);
+    this.splits[this.count - 1] = complete ? Math.max(0, lapTime - sum) : null;
     this.running = -1;
     this.partial = 0;
-    const complete = this.splits.map((value) => value ?? 0);
+    if (!complete) return;
+    const recorded = this.splits.map((value) => value ?? 0);
     if (this.reference === null || lapTime < this.reference) {
       this.reference = lapTime;
-      this.bestSplits = complete;
+      this.bestSplits = recorded;
       this.store();
     }
   }

@@ -124,6 +124,27 @@ test('manual gearbox holds a gear and shifts only on request', () => {
   box.gear = 2;
   assert.equal(box.shiftDown(0), true);
   assert.equal(box.gear, 1);
+
+  // La sécurité « premier rapport à basse vitesse » ne s'applique qu'à
+  // l'automatique : sinon un passage en seconde au rupteur était annulé.
+  box.shiftTimer = 0;
+  box.gear = 2;
+  for (let i = 0; i < 10; i++) box.update(TICK, 0, 0.4, 0, 0.5, 0.5);
+  assert.equal(box.gear, 2, 'manual second gear must survive a low-speed update');
+
+  // En manuel, la marche arrière se passe au levier à l'arrêt.
+  box.shiftTimer = 0;
+  box.gear = 1;
+  assert.equal(box.shiftDown(0), true);
+  assert.equal(box.gear, -1);
+  box.shiftTimer = 0;
+  assert.equal(box.shiftUp(), true);
+  assert.equal(box.gear, 1);
+
+  // Le frein maintenu à l'arrêt n'engage donc plus R tout seul.
+  box.shiftTimer = 0;
+  for (let i = 0; i < 120; i++) box.update(TICK, 0, 0, 1, 0.1, 0.1);
+  assert.equal(box.gear, 1, 'manual box should not select reverse from the brake');
 });
 
 test('rear-wheel-drive car accelerates, tracks straight and stops', async () => {

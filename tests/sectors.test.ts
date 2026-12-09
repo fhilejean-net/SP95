@@ -86,6 +86,20 @@ test('un circuit à portes peut avoir plus de trois secteurs', () => {
   assert.equal(Number(total.toFixed(3)), 88);
 });
 
+test('un tour avec une porte manquée ne devient pas la référence', () => {
+  const timer = SectorTimer.withSectorCount(9, null);
+  timer.arm();
+  timer.tick(5);
+  timer.closeSector();
+  timer.tick(10);
+  timer.completeLap(100);
+  const snapshot = timer.snapshot();
+  assert.equal(snapshot.reference, null);
+  assert.equal(snapshot.splits[0]!.time, 5);
+  assert.equal(snapshot.splits[1], null);
+  assert.equal(snapshot.splits[8], null);
+});
+
 test('les portes de Suzuka se ferment dans le sens de la course', () => {
   assert.equal(SUZUKA_SECTOR_NAMES.length, SUZUKA_GATES.length + 1);
   const gate = SUZUKA_GATES[0];
