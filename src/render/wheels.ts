@@ -130,6 +130,110 @@ export interface WheelPart {
   indices: ArrayLike<number>;
 }
 
+export type AxleVec = [number, number, number];
+
+/**
+ * Axe d'une roue, mesuré sur ses sommets.
+ *
+ * Une roue est un cylindre : la dispersion des sommets est faible le long de
+ * son axe (la largeur) et forte dans le plan du pneu. Le plus petit vecteur
+ * propre de la covariance donne donc l'axe réel, même si l'artiste a laissé
+ * de la carrosserie inclinée dans le modèle (la 911 arrive avec du carrossage).
+ *
+ * Renvoie +X si la mesure n'est pas concluante : c'est l'axe attendu dans le
+ * repère de la voiture, et le jeu y ramène les roues qui le demandent.
+ */
+export function wheelAxle(parts: WheelPart[], hub: AxleVec): AxleVec {
+  let xx = 0;
+  let xy = 0;
+  let xz = 0;
+  let yy = 0;
+  let yz = 0;
+  let zz = 0;
+  let count = 0;
+  for (const part of parts) {
+    const stride = Math.max(1, Math.floor(part.indices.length / 12000));
+    for (let i = 0; i < part.indices.length; i += stride) {
+      const vertex = part.indices[i] * 3;
+      const x = part.positions[vertex] - hub[0];
+      const y = part.positions[vertex + 1] - hub[1];
+      const z = part.positions[vertex + 2] - hub[2];
+      if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) continue;
+      xx += x * x;
+      xy += x * y;
+      xz += x * z;
+      yy += y * y;
+      yz += y * z;
+      zz += z * z;
+      count += 1;
+    }
+  }
+  if (count < 32) return [1, 0, 0];
+  const axle = smallestEigenvector([
+    [xx / count, xy / count, xz / count],
+    [xy / count, yy / count, yz / count],
+    [xz / count, yz / count, zz / count],
+  ]);
+  const length = Math.hypot(axle[0], axle[1], axle[2]);
+  return length > 1e-9 ? [axle[0] / length, axle[1] / length, axle[2] / length] : [1, 0, 0];
+}
+
+/** Plus petit vecteur propre d'une matrice symétrique 3×3 (Jacobi cyclique). */
+function smallestEigenvector(matrix: number[][]): AxleVec {
+  const a = matrix.map((row) => row.slice());
+  const vectors = [
+    [1, 0, 0],
+    [0, 1, 0],
+    [0, 0, 1],
+  ];
+  for (let sweep = 0; sweep < 12; sweep++) {
+    let p = 0;
+    let q = 1;
+    let largest = Math.abs(a[0][1]);
+    if (Math.abs(a[0][2]) > largest) {
+      p = 0;
+      q = 2;
+      largest = Math.abs(a[0][2]);
+    }
+    if (Math.abs(a[1][2]) > largest) {
+      p = 1;
+      q = 2;
+      largest = Math.abs(a[1][2]);
+    }
+    if (largest < 1e-12) break;
+    const theta = 0.5 * Math.atan2(2 * a[p][q], a[q][q] - a[p][p]);
+    const c = Math.cos(theta);
+    const s = Math.sin(theta);
+    const app = a[p][p];
+    const aqq = a[q][q];
+    const apq = a[p][q];
+    for (let k = 0; k < 3; k++) {
+      if (k === p || k === q) continue;
+      const akp = a[k][p];
+      const akq = a[k][q];
+      a[k][p] = c * akp - s * akq;
+      a[p][k] = a[k][p];
+      a[k][q] = s * akp + c * akq;
+      a[q][k] = a[k][q];
+    }
+    a[p][p] = c * c * app - 2 * s * c * apq + s * s * aqq;
+    a[q][q] = s * s * app + 2 * s * c * apq + c * c * aqq;
+    a[p][q] = 0;
+    a[q][p] = 0;
+    for (let k = 0; k < 3; k++) {
+      const vkp = vectors[k][p];
+      const vkq = vectors[k][q];
+      vectors[k][p] = c * vkp - s * vkq;
+      vectors[k][q] = s * vkp + c * vkq;
+    }
+  }
+  let smallest = 0;
+  for (let i = 1; i < 3; i++) {
+    if (a[i][i] < a[smallest][smallest]) smallest = i;
+  }
+  return [vectors[0][smallest], vectors[1][smallest], vectors[2][smallest]];
+}
+
 /**
  * Retrouve quatre moyeux dans des pièces qui contiennent plusieurs roues.
  *

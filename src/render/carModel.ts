@@ -13,6 +13,7 @@ import {
   clusterWheels,
   contactHubs,
   pickWheels,
+  wheelAxle,
   wheelLayout,
   type Box3Data,
   type WheelCandidate,
@@ -366,6 +367,30 @@ function addBrakeOverlay(
 }
 
 /**
+ * Voile rouge uni sur une optique dont la texture mélange plusieurs couleurs
+ * (Trueno : rouge, orange et vert dans la même matière). Le masque de texture
+ * ne gardait que les pixels rouges et laissait des trous verts au milieu du
+ * feu ; ici, la géométrie de l'optique est recouverte en entier par la trame
+ * LED. La forme et la découpe arrière restent celles du modèle.
+ */
+function addSolidBrakeOverlay(
+  group: THREE.Group,
+  subset: RearSubset,
+  material: THREE.Material,
+): THREE.Mesh {
+  const overlay = new THREE.Mesh(
+    subsetGeometry(subset, false),
+    ledLampMaterial(0xff0a10, BRAKE_REST_OPACITY),
+  );
+  overlay.name = 'brake-light-overlay';
+  overlay.userData.source = material.name ?? '';
+  overlay.renderOrder = 2;
+  overlay.frustumCulled = false;
+  group.add(overlay);
+  return overlay;
+}
+
+/**
  * Cherche les optiques arrière dans le modèle, pas devant lui.
  *
  * 1. Les matières qui s'appellent « light », « tail », « red_glass »… portent
@@ -476,7 +501,9 @@ function addRearLamps(
     }
     // Le masque est strict dans la peinture (l'orange ne doit pas s'allumer),
     // large dans une vraie matière d'optique (un feu sombre reste un feu).
-    const overlay = addBrakeOverlay(group, candidate.subset, candidate.material, !candidate.lamp);
+    const overlay = config?.solid
+      ? addSolidBrakeOverlay(group, candidate.subset, candidate.material)
+      : addBrakeOverlay(group, candidate.subset, candidate.material, !candidate.lamp);
     if (overlay) brakeLights.push(overlay);
   }
 
@@ -1720,6 +1747,30 @@ export async function loadCarVisual(
   for (const geometry of geometries.values()) geometry.scale(scale, scale, scale);
   for (let i = 0; i < 4; i++) wheelHubs[i] = preHubs[i].clone().multiplyScalar(scale);
 
+  // --- Axe réel des roues -------------------------------------------------
+  // La 911 de série arrive avec du carrossage dans la géométrie. Le groupe de
+  // roue ne sait tourner qu'autour de l'axe X de la voiture ; si la roue est
+  // inclinée dans son maillage, elle dandine et paraît tordue. On mesure l'axe
+  // de chaque roue (plus petite dispersion des sommets), puis on tourne sa
+  // géométrie autour du moyeu pour l'aligner sur X. Les autres modèles gardent
+  // leur authoring : seul `def.straightenWheels` active la correction.
+  const wheelAxes: (THREE.Vector3 | null)[] = [null, null, null, null];
+  if (def.straightenWheels) {
+    for (let i = 0; i < 4; i++) {
+      const parts = meshes
+        .filter((mesh) => owner.get(mesh) === i)
+        .map((mesh) => geometryPart(geometries.get(mesh)!));
+      const hub = wheelHubs[i];
+      const axle = wheelAxle(parts, [hub.x, hub.y, hub.z]);
+      wheelAxes[i] = new THREE.Vector3(axle[0], axle[1], axle[2]).normalize();
+      const tilt = (Math.acos(Math.min(1, Math.abs(axle[0]))) * 180) / Math.PI;
+      console.log(
+        `${def.id}: roue ${i} redressée — axe ${axle.map((v) => v.toFixed(2)).join(', ')} ` +
+          `(${tilt.toFixed(1)}° hors de X)`,
+      );
+    }
+  }
+
   // --- Ride height --------------------------------------------------------
   // The body origin sits at the physics body's centre of mass, not on the
   // ground: the wheels hang at `0.12 - restLength` below it, exactly where
@@ -1770,6 +1821,14 @@ export async function loadCarVisual(
     } else {
       // Hub-local vertices, so the group can spin and steer around the hub.
       geometry.translate(-wheelHubs[index].x, -wheelHubs[index].y, -wheelHubs[index].z);
+      const axle = wheelAxes[index];
+      if (axle) {
+        // Le moyeu est à l'origine : la rotation redresse la roue sans la
+        // déplacer. Le groupe tourne ensuite autour de X, comme la physique.
+        geometry.applyQuaternion(
+          new THREE.Quaternion().setFromUnitVectors(axle, new THREE.Vector3(1, 0, 0)),
+        );
+      }
       const wheel = new THREE.Mesh(geometry, material);
       wheel.castShadow = true;
       wheel.receiveShadow = true;

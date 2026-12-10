@@ -14,6 +14,12 @@ export interface RearLampConfig {
   centerGap?: number;
   /** Bande verticale des optiques, en fraction de la hauteur (0 = bas). */
   band?: [number, number];
+  /**
+   * Recouvre toute la géométrie des optiques d'un feu rouge à points, sans
+   * lire leur texture. Utile quand la matière mélange le rouge, l'orange et le
+   * vert (Trueno) et que le masque ne garde que quelques pixels.
+   */
+  solid?: boolean;
   /** Plaques mesurées à la main, en fractions de la boîte du modèle. */
   plates?: { x: number; y: number; width: number; height: number }[];
 }
@@ -36,6 +42,13 @@ export interface CarDef {
   origin?: string;
   /** Lecture des feux arrière, mesurée sur ce GLB. */
   rearLamps?: RearLampConfig;
+  /**
+   * Le modèle a été authoré avec du carrossage ou un braquage statique : on
+   * redresse l'axe de chaque roue avant de l'attacher au groupe qui la fait
+   * tourner. Sans cela, la 911 roule sur des roues inclinées et elles
+   * dandinent au lieu de tourner droit.
+   */
+  straightenWheels?: boolean;
   /**
    * Moyeux des roues dans le repère du modèle **après** le `yaw` de la voiture,
    * en unités du modèle — celui dans lequel `buildFallbackCar` pose les roues.
@@ -250,6 +263,10 @@ export const CARS: CarDef[] = [
     detail: 'Flat-6 3,0 L turbo · 400 Nm · propulsion',
     model: 'models/vehicles/911/free_1975_porsche_911_930_turbo.glb',
     yaw: Math.PI,
+    // Le GLB de série a les quatre roues inclinées (carrossage d'usine) : le
+    // groupe de roue tourne autour de l'axe X de la voiture, donc on redresse
+    // d'abord la géométrie autour de son moyeu.
+    straightenWheels: true,
     // Une seule matière couvre les feux et le réflecteur central : on garde
     // les deux tiers extérieurs, là où sont les vrais feux.
     rearLamps: { mode: 'material', materials: ['930_lights'], centerGap: 0.3 },
@@ -295,9 +312,17 @@ export const CARS: CarDef[] = [
     model:
       'models/vehicles/trueno/1985_toyota_sprinter_trueno_ae86_project_d.glb',
     yaw: Math.PI,
-    // Les optiques nommées « Lights » portent les quatre feux ; le bandeau
-    // central de la malle ne doit pas s'allumer.
-    rearLamps: { mode: 'material', materials: ['MAT_Lights_093'], centerGap: 0.24 },
+    // Les optiques nommées « Lights » portent le bandeau rouge, mais les deux
+    // grands feux arrière sont dans `orange_glass`. La texture mélange rouge,
+    // orange et vert : un voile rouge uni sur les deux matières allume toute
+    // la lentille, au lieu de laisser des pixels verts au milieu du stop.
+    rearLamps: {
+      mode: 'material',
+      materials: ['MAT_Lights_093', 'orange_glass'],
+      centerGap: 0.18,
+      band: [0.4, 0.9],
+      solid: true,
+    },
     spec: {
       ...STOCK_SPEC,
       name: 'AE86',

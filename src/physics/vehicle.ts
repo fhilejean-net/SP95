@@ -1175,6 +1175,29 @@ export class Vehicle {
       this.body.setLinvel({ x: 0, y: current.y, z: 0 }, true);
     }
 
+    // --- Tenue du cap à basse vitesse --------------------------------------
+    // Sans pédale ni volant, une voiture arrêtée ne doit pas continuer à
+    // tourner sur elle-même. Le modèle de pneu peut entretenir un couple de
+    // lacet résiduel à vitesse nulle (un contact mal centré, un choc, une
+    // pente) : le frein de stationnement ci-dessus annule la translation mais
+    // pas la rotation. On amortit donc le lacet, fort à l'arrêt et doucement
+    // jusqu'à 14 km/h. Le frein à main est exclu : c'est lui qui demande une
+    // rotation volontaire pour placer la voiture. L'amortissement porte sur
+    // les trois axes, car une caisse qui tourne sur elle-même peut aussi être
+    // légèrement en roulis sur une suspension chargée.
+    if (
+      !input.handbrake &&
+      Math.abs(input.steer) < 0.02 &&
+      input.throttle < 0.03 &&
+      input.brake < 0.03 &&
+      speed < 4 &&
+      airborneCount < 4
+    ) {
+      const w = this.body.angvel();
+      const decay = Math.exp(-(speed < 0.45 ? 30 : 3) * dt);
+      this.body.setAngvel({ x: w.x * decay, y: w.y * decay, z: w.z * decay }, true);
+    }
+
     // --- Upside-down recovery ----------------------------------------------
     const upDot = dot(up, vec3(0, 1, 0));
     this.flippedTimer = upDot < 0.25 ? this.flippedTimer + dt : 0;

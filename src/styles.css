@@ -785,6 +785,22 @@ button.primary {
   color: #ff6a4d;
 }
 
+/* Rupteur : la coupure d'allumage fait clignoter le compte-tours. */
+#rpm-readout.limiter #rpm-value,
+#rpm-readout.limiter #rpm-unit {
+  color: #ff3b30;
+}
+
+#rpm-readout.limiter {
+  animation: rpm-limiter 0.14s steps(2, end) infinite;
+}
+
+@keyframes rpm-limiter {
+  50% {
+    opacity: 0.35;
+  }
+}
+
 #minimap {
   position: absolute;
   right: 26px;

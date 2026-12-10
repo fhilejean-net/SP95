@@ -100,6 +100,8 @@ export class Hud {
   /** Tracé de la piste dessinée par le jeu, s'il y en a une sur cette carte. */
   private circuit: { x: number; z: number }[] | null = null;
   private circuitClosed = true;
+  /** Portes de secteur, dessinées comme de petits repères sur la carte. */
+  private circuitMarkers: { x: number; z: number }[] = [];
   /** Centre du cadrage de la mini-carte (0,0 = repère du monde de la ville). */
   private mapOffsetX = 0;
   private mapOffsetZ = 0;
@@ -131,9 +133,14 @@ export class Hud {
    * Sans ça, la carte du circuit héritait de l'échelle de la ville et la piste
    * n'y occupait que quelques pixels, hors du cadre.
    */
-  setCircuit(samples: { x: number; z: number }[], closed = true): void {
+  setCircuit(
+    samples: { x: number; z: number }[],
+    closed = true,
+    markers: { x: number; z: number }[] = [],
+  ): void {
     this.circuit = samples;
     this.circuitClosed = closed;
+    this.circuitMarkers = markers;
     let minX = Infinity;
     let maxX = -Infinity;
     let minZ = Infinity;
@@ -151,6 +158,63 @@ export class Hud {
     this.drawMinimapBase();
   }
 
+  /**
+   * Trace le tracé en courbe de Catmull-Rom. Les portes de Suzuka ne sont que
+   * huit points : reliés à la règle, ils donnaient un polygone anguleux qui ne
+   * ressemblait pas à un circuit. La spline passe par chaque point et arrondit
+   * les enchaînements, sans ajouter de données au modèle.
+   */
+  private traceCircuit(
+    ctx: CanvasRenderingContext2D,
+    cx: number,
+    cy: number,
+    scale: number,
+  ): void {
+    const points = this.circuit;
+    if (!points || points.length < 2) return;
+    const count = points.length;
+    const steps = count > 24 ? 4 : 12;
+    const pointAt = (index: number) => {
+      const point = points[index];
+      return {
+        x: cx + (point.x - this.mapOffsetX) * scale,
+        y: cy + (point.z - this.mapOffsetZ) * scale,
+      };
+    };
+    const wrap = (index: number): number => {
+      if (this.circuitClosed) return (index + count) % count;
+      return Math.max(0, Math.min(count - 1, index));
+    };
+    // Une passe par segment : p1 → p2, encadré par p0 et p3.
+    ctx.beginPath();
+    for (let i = 0; i < count; i++) {
+      const p0 = pointAt(wrap(i - 1));
+      const p1 = pointAt(i);
+      const p2 = pointAt(wrap(i + 1));
+      const p3 = pointAt(wrap(i + 2));
+      if (i === 0) ctx.moveTo(p1.x, p1.y);
+      for (let step = 1; step <= steps; step++) {
+        const t = step / steps;
+        const t2 = t * t;
+        const t3 = t2 * t;
+        const x =
+          0.5 *
+          (2 * p1.x +
+            (-p0.x + p2.x) * t +
+            (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * t2 +
+            (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * t3);
+        const y =
+          0.5 *
+          (2 * p1.y +
+            (-p0.y + p2.y) * t +
+            (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * t2 +
+            (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * t3);
+        ctx.lineTo(x, y);
+      }
+    }
+    if (this.circuitClosed) ctx.closePath();
+  }
+
   private drawMinimapBase(): void {
     const ctx = this.minimapBase.getContext('2d');
     if (!ctx) return;
@@ -161,15 +225,7 @@ export class Hud {
 
     // Piste dessinée par le jeu : un trait double, la ligne de départ en tête.
     if (this.circuit) {
-      ctx.beginPath();
-      for (let i = 0; i < this.circuit.length; i++) {
-        const point = this.circuit[i];
-        const x = cx + (point.x - this.mapOffsetX) * s;
-        const y = cy + (point.z - this.mapOffsetZ) * s;
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      }
-      if (this.circuitClosed) ctx.closePath();
+      this.traceCircuit(ctx, cx, cy, s);
       ctx.lineJoin = 'round';
       ctx.lineCap = 'round';
       ctx.strokeStyle = 'rgba(226,232,240,0.85)';
@@ -178,17 +234,43 @@ export class Hud {
       ctx.strokeStyle = 'rgba(18,20,24,0.92)';
       ctx.lineWidth = 4.2;
       ctx.stroke();
+
+      // Les portes de secteur : de petits points orange sur le tracé. Sur
+      // Suzuka, ils montrent où le tour se découpe, comme les secteurs d'un
+      // jeu de course.
+      ctx.fillStyle = 'rgba(242,163,60,0.82)';
+      for (const marker of this.circuitMarkers) {
+        ctx.beginPath();
+        ctx.arc(
+          cx + (marker.x - this.mapOffsetX) * s,
+          cy + (marker.z - this.mapOffsetZ) * s,
+          1.7,
+          0,
+          Math.PI * 2,
+        );
+        ctx.fill();
+      }
+
+      // Ligne de départ-arrivée : un petit quadrillage perpendiculaire au cap
+      // de la piste, lisible même sur une carte de 120 px.
       const start = this.circuit[0];
+      const next = this.circuit[1] ?? start;
+      const angle = Math.atan2(next.z - start.z, next.x - start.x);
+      const startX = cx + (start.x - this.mapOffsetX) * s;
+      const startY = cy + (start.z - this.mapOffsetZ) * s;
+      ctx.save();
+      ctx.translate(startX, startY);
+      ctx.rotate(angle);
+      for (let i = -2; i < 2; i++) {
+        ctx.fillStyle = i % 2 === 0 ? '#f6f2e7' : '#121418';
+        ctx.fillRect(-2.2, i * 2, 4.4, 2);
+      }
+      ctx.restore();
       ctx.beginPath();
-      ctx.arc(
-        cx + (start.x - this.mapOffsetX) * s,
-        cy + (start.z - this.mapOffsetZ) * s,
-        3.4,
-        0,
-        Math.PI * 2,
-      );
-      ctx.fillStyle = '#f2a33c';
-      ctx.fill();
+      ctx.arc(startX, startY, 3.4, 0, Math.PI * 2);
+      ctx.strokeStyle = '#f2a33c';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
       return;
     }
 
@@ -312,7 +394,7 @@ export class Hud {
       (mode === 'race' ? 'Course · 2 tours' : mode === 'free' ? 'Conduite libre' : 'SP95');
   }
 
-  updateSpeed(kmh: number, gear: number, rpm: number, redline: number): void {
+  updateSpeed(kmh: number, gear: number, rpm: number, redline: number, limiter = false): void {
     const rounded = Math.round(kmh);
     if (rounded !== this.lastSpeed) {
       this.speedValue.textContent = String(rounded);
@@ -328,6 +410,9 @@ export class Hud {
       this.rpmValue.textContent = shown.toLocaleString('fr-FR');
       this.rpmReadout.classList.toggle('redline', rpm > redline * 0.93);
     }
+    // Le rupteur coupe et relance le moteur : l'aiguille le dit aussi, pas
+    // seulement le son. La classe clignote pendant la fenêtre de coupure.
+    this.rpmReadout.classList.toggle('limiter', limiter);
     const ratio = redline > 0 ? rpm / redline : 0;
     this.rpmFill.style.width = `${Math.max(2, Math.min(100, ratio * 100))}%`;
   }

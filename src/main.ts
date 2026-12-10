@@ -122,7 +122,13 @@ import { Showroom } from './game/showroom.ts';
 import { Chrono, formatLap } from './game/chrono.ts';
 import { ColStage } from './game/colStage.ts';
 import { SectorTimer } from './game/sectors.ts';
-import { SUZUKA_GATES, SUZUKA_SECTOR_NAMES, crossedSectorGate } from './game/suzukaSectors.ts';
+import {
+  SUZUKA_GATES,
+  SUZUKA_SECTOR_NAMES,
+  SUZUKA_TRACK_MAP,
+  crossedSectorGate,
+  nearSectorGate,
+} from './game/suzukaSectors.ts';
 import { PRESETS, loadSetup, resolveSpec, saveSetup, type Setup } from './game/tuning.ts';
 
 const FIXED = 1 / 120;
@@ -382,6 +388,9 @@ async function boot() {
     await setLoading(0.26, 'Pose du circuit de Suzuka…');
     circuit = await buildCircuit(scene, world, {
       anisotropy: renderer.capabilities.getMaxAnisotropy(),
+      // Les portes de secteur servent de repères au tracé de la mini-carte :
+      // entre deux portes, le chemin suit les triangles d'asphalte.
+      mapWaypoints: SUZUKA_GATES.map((gate) => ({ x: gate.x, z: gate.z })),
     });
     console.log(
       `Circuit de Suzuka : ${circuit.meshes} maillages, ${circuit.triangles} triangles, ` +
@@ -642,7 +651,6 @@ async function boot() {
   /** Whichever vehicle is being ridden right now. */
   let vehicle: Vehicle | Bike = carVehicle;
   /** Where the car stands while the bike is out; rebuilt in place by the garage. */
-  let carPose = { x: startPose.x, z: startPose.z, heading: startPose.heading };
   let bike: Bike | null = null;
   let bikeVisual: BikeVisual | null = null;
   let bikeSetup: BikeSetup = loadBikeSetup();
@@ -1069,6 +1077,14 @@ async function boot() {
   // quelques pixels au centre de l'échelle de la ville.
   if (FLAT_MAP) hud.setCircuit(TRACK.samples);
   if (mollendruz) hud.setCircuit(mollendruz.route.samples, false);
+  // Suzuka a un vrai tracé : l'axe relevé sur l'asphalte, entre le départ et
+  // les huit portes du tour. Sans lui, la mini-carte ne pouvait dessiner que
+  // la dalle du modèle, un rectangle. Les portes servent aussi de repères de
+  // secteur.
+  if (SUZUKA_MAP) {
+    const map = circuit?.map && circuit.map.length > 4 ? circuit.map : SUZUKA_TRACK_MAP;
+    hud.setCircuit(map, true, SUZUKA_GATES);
+  }
   hud.setRedline(spec.redlineRpm);
   hud.setVehicle('car');
   if (SUZUKA_MAP) hud.setSectorNames(SUZUKA_SECTOR_NAMES);
@@ -1320,7 +1336,6 @@ async function boot() {
     smokeFx.clear();
     sparkFx.clear();
     sparkDebt = 0;
-    if (!ridingBike) carPose = { x, z, heading };
     stunt.reset();
     if (!ridingBike) drift.reset();
   }
@@ -1450,15 +1465,28 @@ async function boot() {
   /** Rebuilds the car physics body with the current setup, in place. */
   function rebuildVehicle(): void {
     spec = resolveSpec(setup, carDef.spec);
-    const pose = carPose;
+    // Changer de pneus ou de réglage ne doit pas téléporter la voiture aux
+    // stands. On garde la pose et les vitesses courantes, et on remplace
+    // seulement le corps physique : la caisse reste exactement là où le joueur
+    // la conduit. L'ancien `setCarPose` faisait soixante pas au frein à main et
+    // reposait la voiture sur `carPose`, une position vieille de plusieurs
+    // centaines de mètres.
+    const position = carVehicle.position;
+    const rotation = carVehicle.rotation;
+    const linear = carVehicle.body.linvel();
+    const angular = carVehicle.body.angvel();
+    const heading = Math.atan2(
+      2 * (rotation.w * rotation.y + rotation.x * rotation.z),
+      1 - 2 * (rotation.y * rotation.y + rotation.z * rotation.z),
+    );
     world.removeRigidBody(carVehicle.body);
     carVehicle = new Vehicle(
       world,
       {
-        x: pose.x,
-        y: groundAt(pose.x, pose.z) + rideHeightFor(spec) + 0.35,
-        z: pose.z,
-        heading: pose.heading,
+        x: position.x,
+        y: position.y,
+        z: position.z,
+        heading,
         surfaceAt,
         floorAt: floorLookup,
       },
@@ -1469,12 +1497,17 @@ async function boot() {
     carVehicle.setBodyFloor(car.bodyFloor);
     carVehicle.tcsEnabled = tcsEnabled;
     carVehicle.absEnabled = absEnabled;
+    // La pose complète et l'élan sont rendus au nouveau corps. Le cap seul
+    // perdrait le roulis dans un virage et la vitesse, ce qui se sentirait
+    // comme un petit respawn même sans changer de coordonnées.
+    carVehicle.body.setRotation(rotation, true);
+    carVehicle.body.setLinvel(linear, true);
+    carVehicle.body.setAngvel(angular, true);
     car.setWheelRadius(spec.wheelRadius);
     if (!ridingBike) {
       vehicle = carVehicle;
       configureAudio();
       hud.setRedline(spec.redlineRpm);
-      setCarPose(pose.x, pose.z, pose.heading);
     } else {
       // The garage is open while the bike is out: rebuild the car on its marks
       // and leave the rider on two wheels.
@@ -1582,7 +1615,6 @@ async function boot() {
     configureAudio();
     applyVehicleMix();
     hud.setRedline(spec.redlineRpm);
-    carPose = { x: p.x, z: p.z, heading };
     setCarPose(p.x, p.z, heading);
     drift.reset();
     stunt.reset();
@@ -2553,7 +2585,14 @@ async function boot() {
           // On teste le segment parcouru depuis l'image précédente pour ne pas
           // rater une porte à grande vitesse.
           const gate = SUZUKA_GATES[nextSectorGate];
-          if (chronoEvent !== 'start' && gate && crossedSectorGate(previousSectorPosition, pos, gate)) {
+          // Le franchissement orienté est précis, mais une porte prise dans le
+          // sens opposé ne doit pas bloquer le tour : le repli par proximité
+          // ferme le secteur quand la voiture passe assez près de la porte.
+          if (
+            chronoEvent !== 'start' &&
+            gate &&
+            (crossedSectorGate(previousSectorPosition, pos, gate) || nearSectorGate(pos, gate))
+          ) {
             sectors.closeSector();
             nextSectorGate += 1;
           }
@@ -2947,7 +2986,9 @@ async function boot() {
         carPosition,
         visualQuat,
         telemetry.wheels,
-        telemetry.brake > 0.1 && telemetry.speed > 0.5,
+        // Un feu stop s'allume aussi à l'arrêt : l'ancien seuil de vitesse
+        // laissait la Trueno éteinte quand on appuyait sur le frein au pas.
+        telemetry.brake > 0.1,
         telemetry.gear === -1,
       );
     }
@@ -3096,7 +3137,7 @@ async function boot() {
     hudClock = 0;
 
     const redline = ridingBike ? bikeSpec.redlineRpm : spec.redlineRpm;
-    hud.updateSpeed(telemetry.speedKmh, telemetry.gear, telemetry.rpm, redline);
+          hud.updateSpeed(telemetry.speedKmh, telemetry.gear, telemetry.rpm, redline, telemetry.limiter);
     if (ridingBike) {
       hud.updateStunt(
         stunt.pending,
@@ -3549,6 +3590,10 @@ async function boot() {
     },
     get chrono() {
       return chrono ? chrono.snapshot() : null;
+    },
+    /** Diagnostic des secteurs : le tour en cours et les temps déjà bouclés. */
+    get sectors() {
+      return sectors ? sectors.snapshot() : null;
     },
     get timedLap() {
       return timedLap;

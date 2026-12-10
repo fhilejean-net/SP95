@@ -288,6 +288,14 @@ export function createSurfaceQuery(
 export interface CircuitHandles {
   /** Départ sur la ligne droite des stands, en coordonnées monde. */
   spawn: { x: number; z: number; heading: number };
+  /**
+   * Axe de la piste pour la mini-carte, relevé sur l'asphalte : les portes de
+   * secteur ne sont que huit points, et les relier à la règle coupait les esses
+   * et le croisement. Ce tracé suit les triangles de la piste, virage par
+   * virage, et garde les deux tabliers séparés. Absent du circuit plat, qui
+   * fournit déjà ses propres échantillons.
+   */
+  map?: { x: number; z: number }[];
   meshes: number;
   triangles: number;
   loadMs: number;
@@ -465,7 +473,7 @@ export function prefetchCircuit(): void {
 export async function buildCircuit(
   scene: THREE.Scene,
   world: RAPIER.World,
-  options: { anisotropy: number },
+  options: { anisotropy: number; mapWaypoints?: { x: number; z: number }[] },
 ): Promise<CircuitHandles> {
   const loadStarted = performance.now();
   const loader = new GLTFLoader();
@@ -1428,6 +1436,14 @@ export async function buildCircuit(
     z: spawnZ,
     heading: START_LOCAL.heading + CIRCUIT.yaw,
   };
+  // Le tracé de la carte est calculé sur la trame d'asphalte, pas sur les huit
+  // portes : le chemin le plus court entre deux portes suit les triangles de
+  // la piste. Sans lui, la ligne droite entre deux portes coupait les esses.
+  const map = traceTrackMap(road, [
+    { x: spawn.x, z: spawn.z },
+    ...(options.mapWaypoints ?? []),
+    { x: spawn.x, z: spawn.z },
+  ]);
 
   // 8. Forêt de Suzuka : le relevé livre ses arbres en plaques vertes dans un
   // seul maillage. On masque ce maillage (son collider est déjà posé) et on
@@ -1471,9 +1487,218 @@ export async function buildCircuit(
 
   return {
     spawn,
+    map,
     meshes,
     triangles: Math.round(triangles),
     loadMs: Math.round(loadMs),
     buildMs: Math.round(performance.now() - buildStarted),
   };
+}
+
+/**
+ * Axe de la piste pour la mini-carte, par plus court chemin sur les triangles
+ * d'asphalte. Chaque triangle est un nœud, deux triangles qui partagent une
+ * arête sont voisins : le chemin suit donc les virages et les deux tabliers du
+ * croisement en huit restent séparés (leurs sommets ont des cotes distinctes).
+ *
+ * Un A* par tronçon entre deux portes suffit ; 3 000 triangles, huit tronçons.
+ */
+function traceTrackMap(
+  road: RoadSurface,
+  waypoints: { x: number; z: number }[],
+): { x: number; z: number }[] {
+  const count = road.triangles;
+  if (count < 4 || waypoints.length < 2) return [];
+  const vertices = road.vertices;
+  const indices = road.indices;
+  const nodes: { x: number; y: number; z: number }[] = [];
+  for (let triangle = 0; triangle < count; triangle++) {
+    let x = 0;
+    let y = 0;
+    let z = 0;
+    for (let corner = 0; corner < 3; corner++) {
+      const vertex = indices[triangle * 3 + corner] * 3;
+      x += vertices[vertex];
+      y += vertices[vertex + 1];
+      z += vertices[vertex + 2];
+    }
+    nodes.push({ x: x / 3, y: y / 3, z: z / 3 });
+  }
+
+  // Adjacence par arête partagée : deux triangles voisins se suivent sur la
+  // même dalle. Une arête n'est jamais partagée entre deux tabliers.
+  const edgeTriangles = new Map<string, number[]>();
+  const addEdge = (a: number, b: number, triangle: number): void => {
+    const key = a < b ? `${a}:${b}` : `${b}:${a}`;
+    const list = edgeTriangles.get(key);
+    if (list) list.push(triangle);
+    else edgeTriangles.set(key, [triangle]);
+  };
+  for (let triangle = 0; triangle < count; triangle++) {
+    const a = indices[triangle * 3];
+    const b = indices[triangle * 3 + 1];
+    const c = indices[triangle * 3 + 2];
+    addEdge(a, b, triangle);
+    addEdge(b, c, triangle);
+    addEdge(c, a, triangle);
+  }
+  const neighbours: number[][] = Array.from({ length: count }, () => []);
+  for (const list of edgeTriangles.values()) {
+    if (list.length < 2) continue;
+    for (const a of list) {
+      for (const b of list) if (a !== b) neighbours[a].push(b);
+    }
+  }
+
+  // Le réseau d'asphalte contient aussi des plaques isolées (voie des stands,
+  // raccords). Le plus grand ensemble connexe est la piste : on y choisit les
+  // nœuds, sinon le départ tombait sur une plaque déconnectée et aucun chemin
+  // n'existait vers la première porte.
+  const component = new Int32Array(count).fill(-1);
+  let trackComponent = -1;
+  let trackSize = 0;
+  for (let startNode = 0; startNode < count; startNode++) {
+    if (component[startNode] !== -1) continue;
+    const queue = [startNode];
+    component[startNode] = startNode;
+    let size = 0;
+    for (let head = 0; head < queue.length; head++) {
+      const node = queue[head];
+      size++;
+      for (const next of neighbours[node]) {
+        if (component[next] !== -1) continue;
+        component[next] = startNode;
+        queue.push(next);
+      }
+    }
+    if (size > trackSize) {
+      trackSize = size;
+      trackComponent = startNode;
+    }
+  }
+
+  const nearest = (point: { x: number; z: number }): number => {
+    let best = 0;
+    let bestDistance = Infinity;
+    for (let index = 0; index < count; index++) {
+      if (component[index] !== trackComponent) continue;
+      const node = nodes[index];
+      const distance = Math.hypot(node.x - point.x, node.z - point.z);
+      if (distance < bestDistance) {
+        bestDistance = distance;
+        best = index;
+      }
+    }
+    return best;
+  };
+
+  const route = (start: number, goal: number): number[] | null => {
+    const distance = new Float64Array(count).fill(Infinity);
+    const parent = new Int32Array(count).fill(-1);
+    const closed = new Uint8Array(count);
+    distance[start] = 0;
+    const heuristic = (node: number): number =>
+      Math.hypot(nodes[node].x - nodes[goal].x, nodes[node].z - nodes[goal].z);
+    const heap: number[] = [];
+    const scores: number[] = [];
+    const push = (node: number, score: number): void => {
+      heap.push(node);
+      scores.push(score);
+      let index = heap.length - 1;
+      while (index > 0) {
+        const up = (index - 1) >> 1;
+        if (scores[up] <= scores[index]) break;
+        [heap[up], heap[index]] = [heap[index], heap[up]];
+        [scores[up], scores[index]] = [scores[index], scores[up]];
+        index = up;
+      }
+    };
+    const pop = (): number => {
+      const first = heap[0];
+      const last = heap.pop()!;
+      const lastScore = scores.pop()!;
+      if (heap.length > 0) {
+        heap[0] = last;
+        scores[0] = lastScore;
+        let index = 0;
+        for (;;) {
+          const left = index * 2 + 1;
+          const right = left + 1;
+          let smallest = index;
+          if (left < heap.length && scores[left] < scores[smallest]) smallest = left;
+          if (right < heap.length && scores[right] < scores[smallest]) smallest = right;
+          if (smallest === index) break;
+          [heap[smallest], heap[index]] = [heap[index], heap[smallest]];
+          [scores[smallest], scores[index]] = [scores[index], scores[smallest]];
+          index = smallest;
+        }
+      }
+      return first;
+    };
+    push(start, heuristic(start));
+    while (heap.length > 0) {
+      const current = pop();
+      if (current === goal) {
+        const path: number[] = [];
+        for (let node = goal; node !== -1; node = parent[node]) path.push(node);
+        return path.reverse();
+      }
+      if (closed[current]) continue;
+      closed[current] = 1;
+      for (const next of neighbours[current]) {
+        if (closed[next]) continue;
+        const step = Math.hypot(
+          nodes[next].x - nodes[current].x,
+          nodes[next].y - nodes[current].y,
+          nodes[next].z - nodes[current].z,
+        );
+        const candidate = distance[current] + step;
+        if (candidate >= distance[next]) continue;
+        distance[next] = candidate;
+        parent[next] = current;
+        push(next, candidate + heuristic(next));
+      }
+    }
+    return null;
+  };
+
+  // On ne garde que des nœuds de piste : une porte peut être mesurée à
+  // quelques mètres de l'asphalte, et l'ajouter telle quelle faisait un saut
+  // dans le tracé. Le départ est lui aussi ramené sur le nœud le plus proche.
+  const first = nearest(waypoints[0]);
+  let previous = first;
+  const map: { x: number; z: number }[] = [{ x: nodes[first].x, z: nodes[first].z }];
+  for (let index = 1; index < waypoints.length; index++) {
+    const target = nearest(waypoints[index]);
+    const path = route(previous, target);
+    if (!path) {
+      console.log(`Carte : tronçon ${index} sans chemin, on garde le nœud de piste`);
+      map.push({ x: nodes[target].x, z: nodes[target].z });
+    } else {
+      for (const node of path) {
+        const point = nodes[node];
+        const last = map[map.length - 1];
+        // Un point tous les 8 m suffit : la mini-carte arrondit ensuite la
+        // ligne, et 3 000 points n'apporteraient que du bruit.
+        if (!last || Math.hypot(point.x - last.x, point.z - last.z) >= 8) {
+          map.push({ x: point.x, z: point.z });
+        }
+      }
+    }
+    // Le nœud d'arrivée est toujours ajouté : sans lui, le tronçon suivant
+    // partait d'un point qui n'était pas le dernier dessiné et la ligne sautait.
+    const endpoint = nodes[target];
+    const last = map[map.length - 1];
+    if (!last || Math.hypot(endpoint.x - last.x, endpoint.z - last.z) > 0.5) {
+      map.push({ x: endpoint.x, z: endpoint.z });
+    }
+    previous = target;
+  }
+  // La boucle se referme sur le nœud de départ : pas de doublon exact, qui
+  // ferait une tangente nulle à la spline.
+  const start = map[0];
+  const end = map[map.length - 1];
+  if (end && Math.hypot(end.x - start.x, end.z - start.z) < 2) map.pop();
+  else map.push({ x: start.x, z: start.z });
+  return map.length >= 4 ? map : [];
 }

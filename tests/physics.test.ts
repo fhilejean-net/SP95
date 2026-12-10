@@ -14,7 +14,7 @@ import {
   surfaceAt,
 } from '../src/world/layout.ts';
 import { roadEnds } from '../src/world/terrain.ts';
-import { Drivetrain, torqueAtRpm } from '../src/physics/drivetrain.ts';
+import { Drivetrain, engineBrakeAtRpm, torqueAtRpm } from '../src/physics/drivetrain.ts';
 import {
   GROUP_GROUND,
   GROUP_WORLD,
@@ -105,6 +105,42 @@ test('automatic gearbox climbs through the gears', () => {
   }
   assert.ok(gearsSeen.has(1) && gearsSeen.has(2), `gears seen: ${[...gearsSeen]}`);
   assert.ok(box.gear >= 3, `expected an upshift, still in gear ${box.gear}`);
+});
+
+test('le rupteur coupe l’allumage et rebondit sur la zone rouge', () => {
+  const box = new Drivetrain();
+  box.setManual(true);
+  box.gear = 1;
+  let cuts = 0;
+  let pulls = 0;
+  let maxRpm = 0;
+  // Roue arrière lancée bien au-delà du rapport : sans rupteur, le régime
+  // dépasserait la zone rouge et le moteur continuerait de pousser.
+  for (let i = 0; i < 120; i++) {
+    const out = box.update(TICK, 95, 1, 0, 45, 45);
+    maxRpm = Math.max(maxRpm, out.rpm);
+    if (out.limiter) cuts++;
+    else if (out.axleTorque > 1) pulls++;
+  }
+  assert.ok(maxRpm <= 7300.001, `régime affiché ${maxRpm.toFixed(0)}`);
+  assert.ok(cuts > 5 && cuts < 100, `coupures ${cuts} sur 120 pas`);
+  assert.ok(pulls > 5, 'le moteur doit reprendre entre deux coupures');
+});
+
+test('le frein moteur suit le régime et le rapport engagé', () => {
+  assert.ok(engineBrakeAtRpm(7000) > engineBrakeAtRpm(1500) + 15);
+  const box = new Drivetrain();
+  box.setManual(true);
+  const axleTorque = (gear: number): number => {
+    box.gear = gear;
+    box.shiftTimer = 0;
+    const out = box.update(TICK, 0, 0, 0, 40, 40);
+    return out.axleTorque;
+  };
+  const second = axleTorque(2);
+  const sixth = axleTorque(6);
+  assert.ok(second < -100, `frein moteur en 2e : ${second.toFixed(0)} Nm`);
+  assert.ok(sixth > second, `la 6e doit freiner moins que la 2e (${sixth.toFixed(0)} vs ${second.toFixed(0)})`);
 });
 
 test('manual gearbox holds a gear and shifts only on request', () => {
@@ -303,6 +339,21 @@ test('car rests without jitter or creeping', async () => {
   assert.ok(moved < 0.25, `crept ${moved.toFixed(3)}m while parked`);
   assert.ok(car.telemetryState.speedKmh < 1, `parked speed ${car.telemetryState.speedKmh.toFixed(2)} km/h`);
   assert.ok(settled.y > 0.35 && settled.y < 0.75, `ride height ${settled.y.toFixed(2)}m`);
+});
+
+test('a car at rest stops its residual spin instead of turning forever', async () => {
+  const world = await makeWorld();
+  const car = new Vehicle(world, { x: 0, y: 0.9, z: 0, heading: 0 });
+  simulate(world, car, 1.5, NEUTRAL_INPUT);
+  // Un choc ou un contact mal centré laisse parfois un lacet résiduel : la
+  // voiture tournait alors sur elle-même, roues droites, sans aucune entrée.
+  car.body.setAngvel({ x: 0, y: 2.4, z: 0 }, true);
+  simulate(world, car, 2, NEUTRAL_INPUT);
+  const angular = car.body.angvel();
+  assert.ok(Math.abs(angular.y) < 0.2, `lacet résiduel ${angular.y.toFixed(3)} rad/s`);
+  const q = car.rotation;
+  const yaw = Math.atan2(2 * (q.w * q.y + q.x * q.z), 1 - 2 * (q.y * q.y + q.z * q.z));
+  assert.ok(Math.abs(yaw) < 0.25, `la voiture a tourné de ${((yaw * 180) / Math.PI).toFixed(0)}°`);
 });
 
 test('reverse engages at a standstill, drives backwards, then hands back to first', async () => {

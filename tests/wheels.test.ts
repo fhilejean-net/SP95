@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  wheelAxle,
   wheelLayout,
   type Box3Data,
+  type WheelPart,
   type WheelPick,
   type WheelPose,
 } from '../src/render/wheels.ts';
@@ -85,6 +87,36 @@ test('la pose du kart tombe sur les cotes physiques', () => {
   const halfTrack = (Math.abs(layout.hubs[0][0]) + Math.abs(layout.hubs[2][0])) / 2;
   near(halfTrack, SPEC.track / 2, 'demi-voie');
   near(Math.abs(layout.hubs[0][2]), SPEC.wheelbase / 2, 'demi-empattement');
+});
+
+test('l’axe d’une roue inclinée est retrouvé sur ses sommets', () => {
+  // Un cylindre couché sur X, puis tourné autour de Z : c'est le carrossage
+  // que le modèle de la 911 porte dans sa géométrie. L'axe doit suivre.
+  const tilted = (angle: number): WheelPart => {
+    const positions: number[] = [];
+    const indices: number[] = [];
+    const radius = 0.42;
+    const width = 0.22;
+    const steps = 36;
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < steps; i++) {
+        const a = (i / steps) * Math.PI * 2;
+        const x = side * width * 0.5;
+        const y = Math.cos(a) * radius;
+        const z = Math.sin(a) * radius;
+        positions.push(x * Math.cos(angle) - y * Math.sin(angle), x * Math.sin(angle) + y * Math.cos(angle), z);
+        indices.push(indices.length);
+      }
+    }
+    return { positions, indices };
+  };
+
+  for (const angle of [0, 0.35, -0.5]) {
+    const axle = wheelAxle([tilted(angle)], [0, 0, 0]);
+    const expected = [Math.cos(angle), Math.sin(angle), 0];
+    const dot = Math.abs(axle[0] * expected[0] + axle[1] * expected[1] + axle[2] * expected[2]);
+    assert.ok(dot > 0.995, `axe ${axle.join(',')} pour un carrossage de ${angle} rad`);
+  }
 });
 
 test('sans pose, la mesure donne les moyeux, et la fiche le dernier mot', () => {

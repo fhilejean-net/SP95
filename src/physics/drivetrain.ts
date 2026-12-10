@@ -54,6 +54,25 @@ export function torqueAtRpm(rpm: number, config: DrivetrainConfig = SPORT_DRIVET
   return Math.max(config.peakTorque * 0.26, Math.min(config.peakTorque, config.peakTorque * curve));
 }
 
+/**
+ * Frein moteur au volant, en Nm, à un régime donné.
+ *
+ * Un moteur à essence freine peu au ralenti et de plus en plus fort à mesure
+ * qu'il tourne vite : pompage, frottements et inertie augmentent avec le
+ * régime. Le couple est ensuite multiplié par le rapport engagé et la
+ * démultiplication finale, comme le couple moteur : la première freine donc
+ * fort, la sixième presque pas. Une constante unique donnait le même frein
+ * moteur dans tous les rapports, ce qui n'a rien d'une boîte réelle.
+ */
+export function engineBrakeAtRpm(
+  rpm: number,
+  config: DrivetrainConfig = SPORT_DRIVETRAIN,
+): number {
+  const span = Math.max(1, config.redlineRpm - config.idleRpm);
+  const x = Math.max(0, Math.min(1, (rpm - config.idleRpm) / span));
+  return 18 + 34 * x;
+}
+
 export interface DrivetrainOutput {
   /** Torque delivered to the driven axle, signed (negative in reverse). */
   axleTorque: number;
@@ -266,7 +285,10 @@ export class Drivetrain {
     const slip = Math.max(0, 1 - Math.abs(speedMs) / 16);
     const launchRpm = cfg.idleRpm + pedal * (cfg.peakTorqueRpm - cfg.idleRpm) * slip;
     rpm = Math.max(rpm, launchRpm);
-    rpm = Math.min(cfg.redlineRpm + 120, rpm);
+    // Le rupteur est une limite dure : l'aiguille ne dépasse pas la zone rouge.
+    // L'ancien plafond à +120 tr/min affichait un surrégime que le moteur
+    // n'avait pas, et le cycle de coupure semblait ne jamais arriver.
+    rpm = Math.min(cfg.redlineRpm, rpm);
     // How far the engine is revving above what the wheels are doing: a slipping
     // clutch decouples the flywheel, so the wheels must not have to drag its
     // reflected inertia through first gear while the car pulls away.
@@ -337,7 +359,7 @@ export class Drivetrain {
     // the car backwards in reverse).
     const engineBrake =
       overTopGear || (effectiveThrottle <= 0.02 && Math.abs(speedMs) > 1)
-        ? 14 * Math.sign(speedMs * gearRatio)
+        ? engineBrakeAtRpm(rpm, cfg) * Math.sign(speedMs * gearRatio)
         : 0;
 
     this.rpm = rpm;

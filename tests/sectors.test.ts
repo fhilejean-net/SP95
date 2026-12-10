@@ -1,7 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SECTOR_COUNT, SectorTimer, formatDelta } from '../src/game/sectors.ts';
-import { SUZUKA_GATES, SUZUKA_SECTOR_NAMES, crossedSectorGate } from '../src/game/suzukaSectors.ts';
+import {
+  SUZUKA_GATES,
+  SUZUKA_SECTOR_NAMES,
+  SUZUKA_TRACK_MAP,
+  crossedSectorGate,
+  nearSectorGate,
+} from '../src/game/suzukaSectors.ts';
 import {
   PIT_LANE_X,
   PIT_THROATS,
@@ -98,6 +104,49 @@ test('un tour avec une porte manquée ne devient pas la référence', () => {
   assert.equal(snapshot.splits[0]!.time, 5);
   assert.equal(snapshot.splits[1], null);
   assert.equal(snapshot.splits[8], null);
+});
+
+test('le tracé de la mini-carte suit le départ puis les huit portes', () => {
+  assert.equal(SUZUKA_TRACK_MAP.length, SUZUKA_GATES.length + 1);
+  assert.deepEqual(SUZUKA_TRACK_MAP[0], { x: 500, z: 430 });
+  for (let index = 0; index < SUZUKA_GATES.length; index++) {
+    assert.equal(SUZUKA_TRACK_MAP[index + 1].x, SUZUKA_GATES[index].x);
+    assert.equal(SUZUKA_TRACK_MAP[index + 1].z, SUZUKA_GATES[index].z);
+  }
+});
+
+test('une porte se ferme aussi quand le cap ne correspond pas au vecteur', () => {
+  // Le repli de proximité : le joueur traverse la porte dans l'autre sens, ou
+  // la trajectoire coupe la ligne en biais. Tant qu'il est sur la porte et à
+  // la bonne hauteur, le secteur avance.
+  const gate = SUZUKA_GATES[0];
+  assert.equal(nearSectorGate({ x: gate.x + 2, y: gate.y, z: gate.z + 2 }, gate), true);
+  assert.equal(nearSectorGate({ x: gate.x + 30, y: gate.y, z: gate.z }, gate), false);
+  assert.equal(nearSectorGate({ x: gate.x, y: gate.y + 12, z: gate.z }, gate), false);
+  // 10 m avant la ligne, dans l'axe : le secteur ne doit pas se fermer là.
+  assert.equal(
+    nearSectorGate(
+      { x: gate.x - gate.forwardX * 10, y: gate.y, z: gate.z - gate.forwardZ * 10 },
+      gate,
+    ),
+    false,
+  );
+});
+
+test('un tour complet ferme les huit portes, pas seulement la première', () => {
+  const timer = SectorTimer.withSectorCount(SUZUKA_GATES.length + 1);
+  timer.arm();
+  for (let index = 0; index < SUZUKA_GATES.length; index++) {
+    timer.tick(1.25);
+    assert.equal(timer.closeSector(), index);
+  }
+  const snapshot = timer.snapshot();
+  assert.equal(snapshot.running, SUZUKA_GATES.length);
+  assert.equal(snapshot.splits.slice(0, SUZUKA_GATES.length).every((split) => split !== null), true);
+  timer.completeLap(10.25);
+  const complete = timer.snapshot();
+  assert.equal(complete.running, -1);
+  assert.equal(complete.splits[SUZUKA_GATES.length]?.time, 0.25);
 });
 
 test('les portes de Suzuka se ferment dans le sens de la course', () => {

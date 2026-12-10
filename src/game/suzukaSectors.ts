@@ -54,6 +54,16 @@ export const SUZUKA_SECTOR_NAMES = [
   'Chicane',
 ];
 
+/**
+ * Tracé de la mini-carte : le départ, puis les huit portes dans l'ordre du
+ * tour. Il suit le relevé du modèle, pas une forme décorative : la piste se lit
+ * avec sa longue ligne droite, ses esses, son épingle et son croisement.
+ */
+export const SUZUKA_TRACK_MAP: { x: number; z: number }[] = [
+  { x: 500, z: 430 },
+  ...GATE_POINTS.map((point) => ({ x: point.x, z: point.z })),
+];
+
 export const SUZUKA_GATES: SectorGate[] = GATE_POINTS.map((point, index) => {
   const next = GATE_POINTS[index + 1];
   const previous = GATE_POINTS[index - 1] ?? point;
@@ -103,4 +113,33 @@ export function crossedSectorGate(
   // Distance latérale à la ligne de porte, le long de sa normale.
   const lateral = (x - gate.x) * -gate.forwardZ + (z - gate.z) * gate.forwardX;
   return Math.abs(lateral) <= gate.halfWidth && Math.abs(y - gate.y) <= verticalTolerance;
+}
+
+/**
+ * Repli quand le cap de la porte ne correspond pas exactement à la trajectoire
+ * du joueur : la voiture est assez près du centre de la porte, à la bonne
+ * hauteur. Les deux ponts du croisement sont séparés par la tolérance
+ * verticale, et `nextSectorGate` interdit de fermer deux fois la même porte.
+ *
+ * C'est ce test qui débloque un tour où la première porte était prise dans le
+ * sens opposé à son vecteur de course : le temps de secteur avance quand même.
+ */
+export function nearSectorGate(
+  current: GatePosition,
+  gate: SectorGate,
+  verticalTolerance = 5,
+): boolean {
+  const dx = current.x - gate.x;
+  const dz = current.z - gate.z;
+  // Distance à la ligne, pas au centre de la porte : un rayon de 16 m
+  // fermerait le secteur 16 m avant le vrai franchissement. On garde une
+  // bande de 6 m autour du plan, assez large pour une image à haute vitesse,
+  // et la largeur latérale de la porte.
+  const along = dx * gate.forwardX + dz * gate.forwardZ;
+  const lateral = dx * -gate.forwardZ + dz * gate.forwardX;
+  return (
+    Math.abs(along) <= 6 &&
+    Math.abs(lateral) <= gate.halfWidth &&
+    Math.abs(current.y - gate.y) <= verticalTolerance
+  );
 }
