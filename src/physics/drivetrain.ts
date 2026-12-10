@@ -332,17 +332,19 @@ export class Drivetrain {
 
     const effectiveThrottle = this.gear === -1 ? brake : throttle;
     const shifting = this.shiftTimer > 0;
-    // En dernier rapport, il n'y a plus de vitesse à passer : au-delà de la
-    // zone rouge le moteur ne peut plus entraîner les roues, et l'embrayage
-    // n'a rien à transmettre. Sans cette coupure, le régime était simplement
-    // écrêté et le moteur continuait de pousser : le kart dépassait de 70 km/h
-    // la vitesse de pointe de sa boîte. Dans les rapports inférieurs, c'est le
-    // passage de vitesse qui règle le régime ; couper là punirait un pneu qui
-    // patine, dont la roue tourne plus vite que la caisse.
-    const overTopGear = this.gear > 0 && this.gear >= cfg.ratios.length && roadRpm > cfg.redlineRpm - 40;
-    // The limiter bounces: fuel is cut for ~40% of a 140 ms cycle, so the car
-    // still pulls instead of sitting on a flat 15% torque cut forever.
-    const overRev = rpm >= cfg.redlineRpm - 40;
+    // Le rupteur est une limite de régime du moteur, valable dans tous les
+    // rapports. Dès que la caisse roule plus vite que le rapport engagé ne le
+    // permet au régime rouge, l'allumage est coupé. Sans cette coupure en
+    // première, l'aiguille restait collée à la zone rouge mais le moteur
+    // poussait encore : la voiture gagnait des km/h au rupteur. On compare la
+    // vitesse de la caisse, pas celle de la roue : un pneu qui patine à
+    // l'arrêt ne doit pas couper le moteur.
+    const overRedline = this.gear > 0 && roadRpm > cfg.redlineRpm - 40;
+    // Le rupteur clignote : l'allumage est coupé sur ~40 % d'un cycle de
+    // 140 ms. Le couple, lui, est déjà nul au-dessus de la vitesse du rupteur
+    // (voir `overRedline`) : le voyant et les pops suivent la même limite que
+    // la mécanique, au lieu de rester éteints pendant que la voiture plafonne.
+    const overRev = rpm >= cfg.redlineRpm - 40 || overRedline;
     if (overRev) this.limiterPhase = (this.limiterPhase + dt) % LIMITER_CYCLE;
     else this.limiterPhase = 0;
     const limiterCut = overRev && this.limiterPhase < LIMITER_CUT;
@@ -350,7 +352,7 @@ export class Drivetrain {
     // Reverse is for manoeuvring: past a walking-pace-plus crawl the drive is
     // cut, otherwise the car reverses at motorway speed.
     const reverseCut = this.gear === -1 && speedMs < -7.5;
-    const engineTorque = shifting || effectiveThrottle <= 0.01 || reverseCut || overTopGear
+    const engineTorque = shifting || effectiveThrottle <= 0.01 || reverseCut || overRedline
       ? 0
       : torqueAtRpm(rpm, cfg) * effectiveThrottle * limiter;
 
@@ -358,7 +360,7 @@ export class Drivetrain {
     // direction of travel and the gear, not the gear alone (which would drive
     // the car backwards in reverse).
     const engineBrake =
-      overTopGear || (effectiveThrottle <= 0.02 && Math.abs(speedMs) > 1)
+      overRedline || (effectiveThrottle <= 0.02 && Math.abs(speedMs) > 1)
         ? engineBrakeAtRpm(rpm, cfg) * Math.sign(speedMs * gearRatio)
         : 0;
 

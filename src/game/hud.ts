@@ -159,10 +159,9 @@ export class Hud {
   }
 
   /**
-   * Trace le tracé en courbe de Catmull-Rom. Les portes de Suzuka ne sont que
-   * huit points : reliés à la règle, ils donnaient un polygone anguleux qui ne
-   * ressemblait pas à un circuit. La spline passe par chaque point et arrondit
-   * les enchaînements, sans ajouter de données au modèle.
+   * Trace le tracé en courbe de Catmull-Rom. Le relevé donne un point tous les
+   * 8 m : la spline passe par chacun et arrondit les enchaînements, sans
+   * ajouter de données au modèle.
    */
   private traceCircuit(
     ctx: CanvasRenderingContext2D,
@@ -235,9 +234,8 @@ export class Hud {
       ctx.lineWidth = 4.2;
       ctx.stroke();
 
-      // Les portes de secteur : de petits points orange sur le tracé. Sur
-      // Suzuka, ils montrent où le tour se découpe, comme les secteurs d'un
-      // jeu de course.
+      // Les frontières de secteur : de petits points orange sur le tracé. Sur
+      // Suzuka, ils montrent où le tour se découpe à distance égale.
       ctx.fillStyle = 'rgba(242,163,60,0.82)';
       for (const marker of this.circuitMarkers) {
         ctx.beginPath();
@@ -587,7 +585,7 @@ export class Hud {
     this.sectorPanel.classList.toggle('hidden', !on);
   }
 
-  /** Noms des virages : ils remplacent « S1, S2… » quand le circuit les fournit. */
+  /** Noms des secteurs, fournis par le circuit (S1…S9 sur Suzuka). */
   setSectorNames(names: string[]): void {
     this.sectorNames = names.slice();
     for (const [index, row] of this.sectorRows.entries()) {

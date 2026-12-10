@@ -66,8 +66,8 @@ export class SectorTimer {
   }
 
   /**
-   * Chrono à portes : le circuit ferme chaque secteur quand il franchit la
-   * porte correspondante. Les frontières ne servent alors pas au découpage.
+   * Chrono découpé en `count` secteurs, sans longueur de tour connue : les
+   * frontières valent 1, 2… et l'appelant ferme chaque secteur à la main.
    */
   static withSectorCount(count: number, storageKey: string | null = null): SectorTimer {
     const boundaries = Array.from({ length: Math.max(1, count - 1) }, (_, index) => index + 1);

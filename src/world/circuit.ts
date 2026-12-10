@@ -295,7 +295,7 @@ export interface CircuitHandles {
    * virage, et garde les deux tabliers séparés. Absent du circuit plat, qui
    * fournit déjà ses propres échantillons.
    */
-  map?: { x: number; z: number }[];
+  map?: { x: number; y: number; z: number }[];
   meshes: number;
   triangles: number;
   loadMs: number;
@@ -1442,7 +1442,6 @@ export async function buildCircuit(
   const map = traceTrackMap(road, [
     { x: spawn.x, z: spawn.z },
     ...(options.mapWaypoints ?? []),
-    { x: spawn.x, z: spawn.z },
   ]);
 
   // 8. Forêt de Suzuka : le relevé livre ses arbres en plaques vertes dans un
@@ -1475,6 +1474,8 @@ export async function buildCircuit(
     roadCore,
     offTrack,
     spawn,
+    // Tracé exact de la mini-carte ; il sert aussi de référence aux secteurs.
+    map,
     plate: {
       cx: CIRCUIT.cx,
       cz: CIRCUIT.cz,
@@ -1506,7 +1507,7 @@ export async function buildCircuit(
 function traceTrackMap(
   road: RoadSurface,
   waypoints: { x: number; z: number }[],
-): { x: number; z: number }[] {
+): { x: number; y: number; z: number }[] {
   const count = road.triangles;
   if (count < 4 || waypoints.length < 2) return [];
   const vertices = road.vertices;
@@ -1526,7 +1527,25 @@ function traceTrackMap(
   }
 
   // Adjacence par arête partagée : deux triangles voisins se suivent sur la
-  // même dalle. Une arête n'est jamais partagée entre deux tabliers.
+  // même dalle. L'asphalte est livré en dix maillages : leurs sommets de bord
+  // ont le même X/Y/Z mais des indices différents. Sans soudure, la boucle
+  // était coupée à la ligne de départ et l'A* faisait le tour par l'autre
+  // côté, ce qui dessinait deux fois la piste. On soude donc les positions.
+  const welded = new Map<string, number>();
+  let nextWelded = 0;
+  const weld = (vertex: number): number => {
+    const x = vertices[vertex * 3];
+    const y = vertices[vertex * 3 + 1];
+    const z = vertices[vertex * 3 + 2];
+    // Tolérance de 1 cm : assez large pour les arrondis du relevé, assez
+    // fine pour ne pas coller deux tabliers qui se croisent à des cotes
+    // différentes.
+    const key = `${Math.round(x * 100)}:${Math.round(y * 100)}:${Math.round(z * 100)}`;
+    const existing = welded.get(key);
+    if (existing !== undefined) return existing;
+    welded.set(key, nextWelded);
+    return nextWelded++;
+  };
   const edgeTriangles = new Map<string, number[]>();
   const addEdge = (a: number, b: number, triangle: number): void => {
     const key = a < b ? `${a}:${b}` : `${b}:${a}`;
@@ -1535,9 +1554,9 @@ function traceTrackMap(
     else edgeTriangles.set(key, [triangle]);
   };
   for (let triangle = 0; triangle < count; triangle++) {
-    const a = indices[triangle * 3];
-    const b = indices[triangle * 3 + 1];
-    const c = indices[triangle * 3 + 2];
+    const a = weld(indices[triangle * 3]);
+    const b = weld(indices[triangle * 3 + 1]);
+    const c = weld(indices[triangle * 3 + 2]);
     addEdge(a, b, triangle);
     addEdge(b, c, triangle);
     addEdge(c, a, triangle);
@@ -1667,13 +1686,15 @@ function traceTrackMap(
   // dans le tracé. Le départ est lui aussi ramené sur le nœud le plus proche.
   const first = nearest(waypoints[0]);
   let previous = first;
-  const map: { x: number; z: number }[] = [{ x: nodes[first].x, z: nodes[first].z }];
+  const map: { x: number; y: number; z: number }[] = [
+    { x: nodes[first].x, y: nodes[first].y, z: nodes[first].z },
+  ];
   for (let index = 1; index < waypoints.length; index++) {
     const target = nearest(waypoints[index]);
     const path = route(previous, target);
     if (!path) {
       console.log(`Carte : tronçon ${index} sans chemin, on garde le nœud de piste`);
-      map.push({ x: nodes[target].x, z: nodes[target].z });
+      map.push({ x: nodes[target].x, y: nodes[target].y, z: nodes[target].z });
     } else {
       for (const node of path) {
         const point = nodes[node];
@@ -1681,7 +1702,7 @@ function traceTrackMap(
         // Un point tous les 8 m suffit : la mini-carte arrondit ensuite la
         // ligne, et 3 000 points n'apporteraient que du bruit.
         if (!last || Math.hypot(point.x - last.x, point.z - last.z) >= 8) {
-          map.push({ x: point.x, z: point.z });
+          map.push({ x: point.x, y: point.y, z: point.z });
         }
       }
     }
@@ -1690,15 +1711,13 @@ function traceTrackMap(
     const endpoint = nodes[target];
     const last = map[map.length - 1];
     if (!last || Math.hypot(endpoint.x - last.x, endpoint.z - last.z) > 0.5) {
-      map.push({ x: endpoint.x, z: endpoint.z });
+      map.push({ x: endpoint.x, y: endpoint.y, z: endpoint.z });
     }
     previous = target;
   }
-  // La boucle se referme sur le nœud de départ : pas de doublon exact, qui
-  // ferait une tangente nulle à la spline.
-  const start = map[0];
-  const end = map[map.length - 1];
-  if (end && Math.hypot(end.x - start.x, end.z - start.z) < 2) map.pop();
-  else map.push({ x: start.x, z: start.z });
+  // On renvoie la boucle ouverte : le premier point est la grille, le dernier
+  // la sortie du dernier virage. Le dessin referme la ligne droite de départ,
+  // qui n'a pas d'asphalte sous la grille et ne peut donc pas être tracée par
+  // l'A*. Un doublon du premier point ferait une tangente nulle à la spline.
   return map.length >= 4 ? map : [];
 }

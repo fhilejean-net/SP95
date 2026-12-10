@@ -114,8 +114,8 @@ test('le rupteur coupe l’allumage et rebondit sur la zone rouge', () => {
   let cuts = 0;
   let pulls = 0;
   let maxRpm = 0;
-  // Roue arrière lancée bien au-delà du rapport : sans rupteur, le régime
-  // dépasserait la zone rouge et le moteur continuerait de pousser.
+  // Roue arrière lancée bien au-delà du rapport : le régime est plafonné et
+  // le moteur ne doit plus pousser, même pendant les fenêtres non coupées.
   for (let i = 0; i < 120; i++) {
     const out = box.update(TICK, 95, 1, 0, 45, 45);
     maxRpm = Math.max(maxRpm, out.rpm);
@@ -124,7 +124,9 @@ test('le rupteur coupe l’allumage et rebondit sur la zone rouge', () => {
   }
   assert.ok(maxRpm <= 7300.001, `régime affiché ${maxRpm.toFixed(0)}`);
   assert.ok(cuts > 5 && cuts < 100, `coupures ${cuts} sur 120 pas`);
-  assert.ok(pulls > 5, 'le moteur doit reprendre entre deux coupures');
+  // À 45 m/s en première, la caisse roule au-delà de la vitesse du rupteur :
+  // le moteur ne doit plus entraîner les roues du tout.
+  assert.equal(pulls, 0, `le moteur pousse encore au rupteur (${pulls} pas)`);
 });
 
 test('le frein moteur suit le régime et le rapport engagé', () => {
@@ -518,21 +520,35 @@ test('a spinning axle at a standstill does not shift the box', () => {
   assert.equal(box.gear, 1, `the box climbed to gear ${box.gear} at a standstill`);
 });
 
-test('the rev limiter bounces instead of cutting torque to a crawl', () => {
+test('the rev limiter cuts torque above the redline road speed', () => {
   const box = new Drivetrain();
-  const omega = ((box.config.redlineRpm / 60) * 2 * Math.PI) / (3.62 * 3.55) / 0.34;
+  // Le cas du joueur : boîte manuelle bloquée en première, pied au plancher.
+  box.setManual(true);
+  box.gear = 1;
+  const ratio = box.config.ratios[0] * box.config.finalDrive;
+  const redlineSpeed =
+    (box.config.redlineRpm * 2 * Math.PI * box.config.wheelRadius) / (60 * ratio);
+  const speed = redlineSpeed * 1.12;
+  const omega = speed / box.config.wheelRadius;
   let cuts = 0;
-  let full = 0;
-  let torqueSum = 0;
+  let pulls = 0;
+  let maxRpm = 0;
   for (let i = 0; i < 240; i++) {
-    const out = box.update(TICK, omega, 1, 0, 40);
+    const out = box.update(TICK, omega, 1, 0, speed);
+    maxRpm = Math.max(maxRpm, out.rpm);
     if (out.limiter) cuts++;
-    else if (out.axleTorque > 0) full++;
-    torqueSum += out.axleTorque;
+    else if (out.axleTorque > 1) pulls++;
   }
   assert.ok(cuts > 20, `only ${cuts} fuel cuts in two seconds`);
-  assert.ok(full > 20, 'the limiter never gave the engine back');
-  assert.ok(torqueSum > 0, 'no drive at all on the limiter');
+  assert.equal(pulls, 0, 'the engine still pushed above the redline speed');
+  assert.ok(maxRpm <= box.config.redlineRpm + 0.001, 'the needle passed the redline');
+
+  // Juste sous le rupteur, le moteur pousse encore : la coupure ne doit pas
+  // transformer chaque première en roue libre.
+  const below = new Drivetrain();
+  const under = redlineSpeed * 0.9;
+  const out = below.update(TICK, under / below.config.wheelRadius, 1, 0, under);
+  assert.ok(out.axleTorque > 100, `no drive below the limiter (${out.axleTorque.toFixed(0)})`);
 });
 
 test('a car already under the road finds the ground again', async () => {

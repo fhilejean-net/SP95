@@ -2,11 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SECTOR_COUNT, SectorTimer, formatDelta } from '../src/game/sectors.ts';
 import {
-  SUZUKA_GATES,
+  buildSuzukaProgress,
+  SUZUKA_MAP_WAYPOINTS,
+  SUZUKA_SECTOR_COUNT,
   SUZUKA_SECTOR_NAMES,
   SUZUKA_TRACK_MAP,
-  crossedSectorGate,
-  nearSectorGate,
 } from '../src/game/suzukaSectors.ts';
 import {
   PIT_LANE_X,
@@ -75,7 +75,7 @@ test('les écarts se comparent au meilleur tour, en vert ou en rouge', () => {
   assert.equal(formatDelta(-0.324), '−0.324');
 });
 
-test('un circuit à portes peut avoir plus de trois secteurs', () => {
+test('un chrono peut avoir plus de trois secteurs', () => {
   const timer = SectorTimer.withSectorCount(9, null);
   timer.arm();
   for (let index = 0; index < 8; index++) {
@@ -92,7 +92,7 @@ test('un circuit à portes peut avoir plus de trois secteurs', () => {
   assert.equal(Number(total.toFixed(3)), 88);
 });
 
-test('un tour avec une porte manquée ne devient pas la référence', () => {
+test('un tour avec un secteur perdu ne devient pas la référence', () => {
   const timer = SectorTimer.withSectorCount(9, null);
   timer.arm();
   timer.tick(5);
@@ -106,60 +106,55 @@ test('un tour avec une porte manquée ne devient pas la référence', () => {
   assert.equal(snapshot.splits[8], null);
 });
 
-test('le tracé de la mini-carte suit le départ puis les huit portes', () => {
-  assert.equal(SUZUKA_TRACK_MAP.length, SUZUKA_GATES.length + 1);
+test('le tracé de secours part de la grille et suit le sens de la course', () => {
+  assert.equal(SUZUKA_TRACK_MAP.length, SUZUKA_MAP_WAYPOINTS.length + 1);
   assert.deepEqual(SUZUKA_TRACK_MAP[0], { x: 500, z: 430 });
-  for (let index = 0; index < SUZUKA_GATES.length; index++) {
-    assert.equal(SUZUKA_TRACK_MAP[index + 1].x, SUZUKA_GATES[index].x);
-    assert.equal(SUZUKA_TRACK_MAP[index + 1].z, SUZUKA_GATES[index].z);
+  // La boucle s'arrête à la sortie du dernier virage ; la ligne droite de
+  // départ est refermée par le dessin, car la grille n'a pas d'asphalte.
+  assert.deepEqual(SUZUKA_TRACK_MAP[SUZUKA_TRACK_MAP.length - 1], { x: 486, z: 248.5 });
+});
+
+test('les secteurs partent de la ligne de départ, pas du premier nœud', () => {
+  const loop = [
+    { x: 50, z: 0 },
+    { x: 400, z: 0 },
+    { x: 400, z: 400 },
+    { x: 0, z: 400 },
+    { x: 0, z: 0 },
+  ];
+  // La boucle démarre à 50 m du coin ; la ligne est au coin. La boucle tournée
+  // doit commencer sur la ligne et les frontières tomber à 1/9 du tour.
+  const progress = buildSuzukaProgress(loop, { x: 0, z: 0 });
+  assert.equal(Number(progress.total.toFixed(3)), 1600);
+  assert.deepEqual(progress.points[0], { x: 0, y: 0, z: 0 });
+  assert.equal(progress.boundaries.length, SUZUKA_SECTOR_COUNT - 1);
+  assert.ok(Math.abs(progress.boundaries[0] - 1600 / 9) < 0.001);
+  assert.ok(Math.abs(progress.markers[0].x - 1600 / 9) < 0.5);
+  assert.ok(Math.abs(progress.markers[0].z) < 0.001);
+  // La distance se mesure depuis la ligne, dans le sens de la course.
+  assert.ok(Math.abs(progress.distanceAt(100, 0, 0) - 100) < 0.5);
+  assert.ok(Math.abs(progress.distanceAt(0, 0, 10) - 1590) < 0.5);
+  // Le passage sur la ligne donne zéro, pas la longueur du tour.
+  assert.ok(Math.min(progress.distanceAt(0, 0, 0), 1600 - progress.distanceAt(0, 0, 0)) < 0.5);
+});
+
+test('les huit frontières sont à distance égale sur le tracé', () => {
+  const radius = 300;
+  const circle = Array.from({ length: 720 }, (_, index) => {
+    const angle = (index / 720) * Math.PI * 2;
+    return { x: Math.cos(angle) * radius, y: 0, z: Math.sin(angle) * radius };
+  });
+  const progress = buildSuzukaProgress(circle, { x: radius, z: 0 });
+  assert.equal(progress.markers.length, SUZUKA_SECTOR_COUNT - 1);
+  assert.equal(SUZUKA_SECTOR_NAMES.length, SUZUKA_SECTOR_COUNT);
+  const expected = (2 * Math.PI * radius) / SUZUKA_SECTOR_COUNT;
+  for (const [index, marker] of progress.markers.entries()) {
+    assert.ok(Math.abs(Math.hypot(marker.x, marker.z) - radius) < 0.5);
+    const distance = progress.distanceAt(marker.x, 0, marker.z);
+    const target = expected * (index + 1);
+    const gap = Math.min(Math.abs(distance - target), progress.total - Math.abs(distance - target));
+    assert.ok(gap < 1, `frontière ${index + 1} à ${distance.toFixed(1)} m`);
   }
-});
-
-test('une porte se ferme aussi quand le cap ne correspond pas au vecteur', () => {
-  // Le repli de proximité : le joueur traverse la porte dans l'autre sens, ou
-  // la trajectoire coupe la ligne en biais. Tant qu'il est sur la porte et à
-  // la bonne hauteur, le secteur avance.
-  const gate = SUZUKA_GATES[0];
-  assert.equal(nearSectorGate({ x: gate.x + 2, y: gate.y, z: gate.z + 2 }, gate), true);
-  assert.equal(nearSectorGate({ x: gate.x + 30, y: gate.y, z: gate.z }, gate), false);
-  assert.equal(nearSectorGate({ x: gate.x, y: gate.y + 12, z: gate.z }, gate), false);
-  // 10 m avant la ligne, dans l'axe : le secteur ne doit pas se fermer là.
-  assert.equal(
-    nearSectorGate(
-      { x: gate.x - gate.forwardX * 10, y: gate.y, z: gate.z - gate.forwardZ * 10 },
-      gate,
-    ),
-    false,
-  );
-});
-
-test('un tour complet ferme les huit portes, pas seulement la première', () => {
-  const timer = SectorTimer.withSectorCount(SUZUKA_GATES.length + 1);
-  timer.arm();
-  for (let index = 0; index < SUZUKA_GATES.length; index++) {
-    timer.tick(1.25);
-    assert.equal(timer.closeSector(), index);
-  }
-  const snapshot = timer.snapshot();
-  assert.equal(snapshot.running, SUZUKA_GATES.length);
-  assert.equal(snapshot.splits.slice(0, SUZUKA_GATES.length).every((split) => split !== null), true);
-  timer.completeLap(10.25);
-  const complete = timer.snapshot();
-  assert.equal(complete.running, -1);
-  assert.equal(complete.splits[SUZUKA_GATES.length]?.time, 0.25);
-});
-
-test('les portes de Suzuka se ferment dans le sens de la course', () => {
-  assert.equal(SUZUKA_SECTOR_NAMES.length, SUZUKA_GATES.length + 1);
-  const gate = SUZUKA_GATES[0];
-  const before = { x: gate.x, y: gate.y, z: gate.z + 5 };
-  const after = { x: gate.x, y: gate.y, z: gate.z - 5 };
-  assert.equal(crossedSectorGate(before, after, gate), true);
-  // Le même segment à l'envers ne ferme rien.
-  assert.equal(crossedSectorGate(after, before, gate), false);
-  // Trop loin sur le côté, ou sur l'autre pont : aucune fermeture.
-  assert.equal(crossedSectorGate({ ...before, x: gate.x + 30 }, { ...after, x: gate.x + 30 }, gate), false);
-  assert.equal(crossedSectorGate({ ...before, y: gate.y + 12 }, { ...after, y: gate.y + 12 }, gate), false);
 });
 
 test('la voie des stands est derrière le muret et roulable', () => {

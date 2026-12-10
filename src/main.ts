@@ -123,11 +123,11 @@ import { Chrono, formatLap } from './game/chrono.ts';
 import { ColStage } from './game/colStage.ts';
 import { SectorTimer } from './game/sectors.ts';
 import {
-  SUZUKA_GATES,
+  buildSuzukaProgress,
+  SUZUKA_MAP_WAYPOINTS,
   SUZUKA_SECTOR_NAMES,
   SUZUKA_TRACK_MAP,
-  crossedSectorGate,
-  nearSectorGate,
+  type SuzukaProgress,
 } from './game/suzukaSectors.ts';
 import { PRESETS, loadSetup, resolveSpec, saveSetup, type Setup } from './game/tuning.ts';
 
@@ -378,19 +378,19 @@ async function boot() {
   let chrono: Chrono | null = null;
   /** Les secteurs du tour, sur le circuit dessiné par le jeu. */
   let sectors: SectorTimer | null = null;
-  /** Prochaine porte de Suzuka à franchir, et position de l'image précédente. */
-  let nextSectorGate = 0;
-  const previousSectorPosition = new THREE.Vector3();
   /** Le dernier tour reste affiché deux secondes après la ligne. */
   let heldSectors: ReturnType<SectorTimer['snapshot']> | null = null;
   let sectorHold = 0;
+  /** Tracé de Suzuka tourné sur la ligne, et frontières de secteur. */
+  let suzukaProgress: SuzukaProgress | null = null;
   if (SUZUKA_MAP) {
     await setLoading(0.26, 'Pose du circuit de Suzuka…');
     circuit = await buildCircuit(scene, world, {
       anisotropy: renderer.capabilities.getMaxAnisotropy(),
-      // Les portes de secteur servent de repères au tracé de la mini-carte :
-      // entre deux portes, le chemin suit les triangles d'asphalte.
-      mapWaypoints: SUZUKA_GATES.map((gate) => ({ x: gate.x, z: gate.z })),
+      // Repères du tracé, dans le sens de la course : grille, virages, puis
+      // chicane. La chicane est la dernière : la placer en tête faisait
+      // remonter la ligne droite à l'envers et doubler la mini-carte.
+      mapWaypoints: SUZUKA_MAP_WAYPOINTS,
     });
     console.log(
       `Circuit de Suzuka : ${circuit.meshes} maillages, ${circuit.triangles} triangles, ` +
@@ -401,18 +401,30 @@ async function boot() {
     // des stands : le départ arrêté a donc lieu avant elle, et c'est le premier
     // franchissement qui lance le tour lancé.
     const lineForward = forwardFromHeading(circuit.spawn.heading);
+    const startLine = {
+      x: circuit.spawn.x + lineForward.x * CHRONO_LINE_OFFSET,
+      z: circuit.spawn.z + lineForward.z * CHRONO_LINE_OFFSET,
+    };
     chrono = new Chrono(
-      {
-        x: circuit.spawn.x + lineForward.x * CHRONO_LINE_OFFSET,
-        z: circuit.spawn.z + lineForward.z * CHRONO_LINE_OFFSET,
-        heading: circuit.spawn.heading,
-      },
+      { ...startLine, heading: circuit.spawn.heading },
       'sp95.chrono.suzuka',
     );
-    // Suzuka a ses propres portes : huit sorties de virage ferment huit
-    // secteurs, la ligne ferme le neuvième. Un découpage en pourcentage ne
-    // suivrait pas les virages de ce modèle.
-    sectors = SectorTimer.withSectorCount(SUZUKA_GATES.length + 1, 'sp95.sectors.suzuka');
+    // Le tracé réel sert aussi de chrono : la voiture est projetée dessus et
+    // neuf frontières tombent à 1/9, 2/9 … 8/9 de sa longueur depuis la ligne.
+    // Une frontière loupée ne bloque donc plus les secteurs suivants.
+    const rawMap = circuit.map && circuit.map.length > 4 ? circuit.map : SUZUKA_TRACK_MAP;
+    suzukaProgress = buildSuzukaProgress(rawMap, startLine);
+    console.log(
+      `Secteurs : ${suzukaProgress.boundaries.length + 1} parts égales sur ` +
+        `${suzukaProgress.points.length} points de tracé`,
+    );
+    // Nouvelle clé : le découpage a changé, les temps enregistrés avec les
+    // portes de l'ancien découpage ne doivent pas servir de référence.
+    sectors = new SectorTimer(
+      suzukaProgress.total,
+      'sp95.sectors.suzuka.v3',
+      suzukaProgress.boundaries,
+    );
   } else if (FLAT_MAP) {
     await setLoading(0.26, 'Construction du circuit SP95…');
     const flat = buildFlatCircuit(scene, world, {
@@ -1077,13 +1089,10 @@ async function boot() {
   // quelques pixels au centre de l'échelle de la ville.
   if (FLAT_MAP) hud.setCircuit(TRACK.samples);
   if (mollendruz) hud.setCircuit(mollendruz.route.samples, false);
-  // Suzuka a un vrai tracé : l'axe relevé sur l'asphalte, entre le départ et
-  // les huit portes du tour. Sans lui, la mini-carte ne pouvait dessiner que
-  // la dalle du modèle, un rectangle. Les portes servent aussi de repères de
-  // secteur.
-  if (SUZUKA_MAP) {
-    const map = circuit?.map && circuit.map.length > 4 ? circuit.map : SUZUKA_TRACK_MAP;
-    hud.setCircuit(map, true, SUZUKA_GATES);
+  // Suzuka a un vrai tracé : l'axe relevé sur l'asphalte, tourné pour partir
+  // de la ligne. Les repères orange sont les huit frontières de secteur.
+  if (SUZUKA_MAP && suzukaProgress) {
+    hud.setCircuit(suzukaProgress.points, true, suzukaProgress.markers);
   }
   hud.setRedline(spec.redlineRpm);
   hud.setVehicle('car');
@@ -1376,7 +1385,6 @@ async function boot() {
     timedLap = Boolean(chrono) && wanted === 'free' && target === 'circuit';
     if (timedLap) chrono?.reset();
     sectors?.reset();
-    nextSectorGate = 0;
     heldSectors = null;
     sectorHold = 0;
     refreshScoringPanels();
@@ -1456,7 +1464,6 @@ async function boot() {
     colStage?.reset();
     if (timedLap) chrono?.reset();
     sectors?.reset();
-    nextSectorGate = 0;
     heldSectors = null;
     sectorHold = 0;
     hud.flash('Réapparition', { duration: 700 });
@@ -2574,29 +2581,13 @@ async function boot() {
       if (sectors) {
         if (chronoEvent === 'start') {
           sectors.arm();
-          nextSectorGate = 0;
           heldSectors = null;
           sectorHold = 0;
         }
-        if (SUZUKA_MAP) {
-          // Suzuka se mesure par portes, pas par distance : le modèle n'a pas
-          // d'axe de piste continu. `tick` compte le temps, la porte le coupe.
-          sectors.tick(dt);
-          // On teste le segment parcouru depuis l'image précédente pour ne pas
-          // rater une porte à grande vitesse.
-          const gate = SUZUKA_GATES[nextSectorGate];
-          // Le franchissement orienté est précis, mais une porte prise dans le
-          // sens opposé ne doit pas bloquer le tour : le repli par proximité
-          // ferme le secteur quand la voiture passe assez près de la porte.
-          if (
-            chronoEvent !== 'start' &&
-            gate &&
-            (crossedSectorGate(previousSectorPosition, pos, gate) || nearSectorGate(pos, gate))
-          ) {
-            sectors.closeSector();
-            nextSectorGate += 1;
-          }
-          previousSectorPosition.set(pos.x, pos.y, pos.z);
+        if (SUZUKA_MAP && suzukaProgress) {
+          // Distance le long du tracé depuis la ligne : les frontières tombent
+          // à 1/9, 2/9 … 8/9 et ne peuvent pas être sautées.
+          sectors.update(dt, suzukaProgress.distanceAt(pos.x, pos.y, pos.z));
         } else {
           // Distance depuis la ligne, ramenée dans [0, longueur du tour).
           const covered = trackDistanceAt(pos.x, pos.z) - CHRONO_LINE_OFFSET;
@@ -2611,8 +2602,6 @@ async function boot() {
           heldSectors = sectors.snapshot();
           sectorHold = 2.2;
           sectors.arm();
-          nextSectorGate = 0;
-          previousSectorPosition.set(pos.x, pos.y, pos.z);
         }
       }
       if (sectorHold > 0) {

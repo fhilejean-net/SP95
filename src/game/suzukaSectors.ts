@@ -1,145 +1,233 @@
 /**
- * Les neuf secteurs de Suzuka : huit portes coupent le tour aux sorties de
- * virage, la ligne de départ-arrivée ferme le dernier.
+ * Les neuf secteurs de Suzuka, à distance égale sur le tracé de la piste.
  *
- * Le modèle de Suzuka n'a pas d'axe de piste exploitable (contrairement au
- * circuit plat). Des portes posées sur l'asphalte sont donc plus sûres qu'un
- * découpage en pourcentage de longueur : elles restent sur le bon virage même
- * si le modèle change d'échelle. Chaque porte a un sens de franchissement pour
- * ne pas se déclencher au passage voisin, notamment au croisement.
+ * Le modèle de Suzuka n'a pas d'axe de piste dans ses données : la mini-carte
+ * suit les triangles d'asphalte (voir `traceTrackMap`). Ce tracé est aussi la
+ * référence des secteurs. On projette la voiture dessus à chaque image et la
+ * distance parcourue depuis la ligne décide du secteur, comme sur un circuit
+ * plat. Une frontière manquée ne peut donc plus bloquer le reste du tour.
+ *
+ * Le tracé est tourné pour commencer sur la ligne de départ-arrivée. Les huit
+ * frontières tombent à 1/9, 2/9 … 8/9 de sa longueur ; la ligne ferme le
+ * neuvième. Les repères affichés sur la mini-carte sont ces frontières.
  */
 
-export interface SectorGate {
-  /** Indice du secteur que cette porte ferme. */
-  sector: number;
-  name: string;
+export interface MapPoint {
   x: number;
-  y: number;
-  z: number;
-  /** Demi-largeur de la ligne, en mètres. */
-  halfWidth: number;
-  /** Sens de course attendu à la porte, normalisé. */
-  forwardX: number;
-  forwardZ: number;
-}
-
-interface GatePoint {
-  x: number;
-  y: number;
+  /** Cote du tablier ; absente sur un tracé de secours à plat. */
+  y?: number;
   z: number;
 }
 
-/** Points centraux mesurés sur l'asphalte du modèle de Suzuka. */
-const GATE_POINTS: GatePoint[] = [
-  { x: 470, y: -13.3, z: 951 },
-  { x: 486, y: 11.0, z: 248.5 },
-  { x: 451, y: 21.3, z: 50 },
-  { x: -217, y: 25.5, z: -271 },
-  { x: -312, y: 28.6, z: -518 },
-  { x: -372, y: 33.2, z: -744 },
-  { x: -337, y: 34.2, z: -920 },
-  { x: 303, y: 30.8, z: -23 },
-];
+/** Nombre total de secteurs, dernier compris. */
+export const SUZUKA_SECTOR_COUNT = 9;
 
-/** Noms courts affichés dans le panneau des secteurs. */
-export const SUZUKA_SECTOR_NAMES = [
-  'T1-T2',
-  'Esses',
-  'Degner',
-  'Hairpin',
-  'Spoon',
-  'Ouest',
-  '130R',
-  'Arrière',
-  'Chicane',
+/** Noms affichés dans le panneau : des parts égales, pas des virages. */
+export const SUZUKA_SECTOR_NAMES = Array.from(
+  { length: SUZUKA_SECTOR_COUNT },
+  (_, index) => `S${index + 1}`,
+);
+
+/**
+ * Repères du tour, dans le sens de la course, après la grille. Ce ne sont pas
+ * les frontières de secteur : ils guident le tracé de la mini-carte sur
+ * l'asphalte. L'ordre a été mesuré sur la piste : le premier virage, puis le
+ * retour vers l'ouest, l'épingle et Spoon, avant les derniers virages. Le
+ * dernier repère est la sortie du dernier virage ; la ligne droite de départ,
+ * elle, n'a pas d'asphalte sous la grille et le dessin la referme tout droit.
+ */
+export const SUZUKA_MAP_WAYPOINTS: { x: number; z: number }[] = [
+  { x: 470, z: 951 },
+  { x: 303, z: -23 },
+  { x: -312, z: -518 },
+  { x: -372, z: -744 },
+  { x: -337, z: -920 },
+  { x: -217, z: -271 },
+  { x: 451, z: 50 },
+  { x: 486, z: 248.5 },
 ];
 
 /**
- * Tracé de la mini-carte : le départ, puis les huit portes dans l'ordre du
- * tour. Il suit le relevé du modèle, pas une forme décorative : la piste se lit
- * avec sa longue ligne droite, ses esses, son épingle et son croisement.
+ * Tracé de secours de la mini-carte, si le relevé d'asphalte échoue : la
+ * grille, puis les repères. Le dessin referme la boucle par la ligne droite.
  */
 export const SUZUKA_TRACK_MAP: { x: number; z: number }[] = [
   { x: 500, z: 430 },
-  ...GATE_POINTS.map((point) => ({ x: point.x, z: point.z })),
+  ...SUZUKA_MAP_WAYPOINTS,
 ];
 
-export const SUZUKA_GATES: SectorGate[] = GATE_POINTS.map((point, index) => {
-  const next = GATE_POINTS[index + 1];
-  const previous = GATE_POINTS[index - 1] ?? point;
-  const dx = next ? next.x - point.x : point.x - previous.x;
-  const dz = next ? next.z - point.z : point.z - previous.z;
-  const length = Math.hypot(dx, dz) || 1;
+export interface SuzukaProgress {
+  /** Boucle tournée : le premier point est sur la ligne de départ. */
+  points: MapPoint[];
+  /** Longueur du tour, en mètres. */
+  total: number;
+  /** Distance de chaque frontière de secteur depuis la ligne. */
+  boundaries: number[];
+  /** Points des frontières, pour les repères de la mini-carte. */
+  markers: { x: number; z: number }[];
+  /**
+   * Distance parcourue depuis la ligne, dans `[0, total)`. La projection est
+   * faite en 3D : au croisement en huit, les deux tabliers partagent le même
+   * X/Z et seule la cote les sépare.
+   */
+  distanceAt(x: number, y: number, z: number): number;
+}
+
+interface LoopLengths {
+  lengths: number[];
+  cumulative: number[];
+  total: number;
+}
+
+function measureLoop(points: MapPoint[]): LoopLengths {
+  const lengths: number[] = [];
+  const cumulative: number[] = [0];
+  let total = 0;
+  for (let index = 0; index < points.length; index++) {
+    const a = points[index];
+    const b = points[(index + 1) % points.length];
+    const length = Math.hypot(b.x - a.x, b.z - a.z);
+    lengths.push(length);
+    total += length;
+    cumulative.push(total);
+  }
+  return { lengths, cumulative, total };
+}
+
+function pointAtDistance(
+  points: MapPoint[],
+  loop: LoopLengths,
+  distance: number,
+): { x: number; y: number; z: number } {
+  const total = loop.total;
+  let remaining = ((distance % total) + total) % total;
+  let segment = 0;
+  while (segment < loop.lengths.length - 1 && remaining > loop.lengths[segment]) {
+    remaining -= loop.lengths[segment];
+    segment += 1;
+  }
+  const a = points[segment];
+  const b = points[(segment + 1) % points.length];
+  const length = loop.lengths[segment];
+  const t = length > 1e-6 ? Math.min(1, Math.max(0, remaining / length)) : 0;
   return {
-    sector: index,
-    name: SUZUKA_SECTOR_NAMES[index],
-    x: point.x,
-    y: point.y,
-    z: point.z,
-    halfWidth: 16,
-    forwardX: dx / length,
-    forwardZ: dz / length,
+    x: a.x + (b.x - a.x) * t,
+    y: (a.y ?? 0) + ((b.y ?? 0) - (a.y ?? 0)) * t,
+    z: a.z + (b.z - a.z) * t,
   };
-});
-
-export interface GatePosition {
-  x: number;
-  y: number;
-  z: number;
 }
 
 /**
- * Vrai quand le segment `previous` -> `current` traverse la porte dans le bon
- * sens, assez près de son centre et à la bonne hauteur.
- *
- * La hauteur compte : au croisement de Suzuka, deux ponts se superposent en
- * X/Z. Une porte de la boucle supérieure ne doit pas se fermer depuis le pont
- * inférieur.
+ * Projette un point sur la boucle et renvoie sa distance depuis le début.
+ * Le calcul se fait en 3D pour distinguer les deux tabliers du croisement.
  */
-export function crossedSectorGate(
-  previous: GatePosition,
-  current: GatePosition,
-  gate: SectorGate,
-  verticalTolerance = 5,
-): boolean {
-  const before = (previous.x - gate.x) * gate.forwardX + (previous.z - gate.z) * gate.forwardZ;
-  const after = (current.x - gate.x) * gate.forwardX + (current.z - gate.z) * gate.forwardZ;
-  // Le sens est celui de la course : une porte ne se ferme pas à l'envers.
-  if (before > 0 || after <= 0) return false;
-  const t = before / (before - after);
-  const x = previous.x + (current.x - previous.x) * t;
-  const z = previous.z + (current.z - previous.z) * t;
-  const y = previous.y + (current.y - previous.y) * t;
-  // Distance latérale à la ligne de porte, le long de sa normale.
-  const lateral = (x - gate.x) * -gate.forwardZ + (z - gate.z) * gate.forwardX;
-  return Math.abs(lateral) <= gate.halfWidth && Math.abs(y - gate.y) <= verticalTolerance;
+function projectOnLoop(
+  points: MapPoint[],
+  loop: LoopLengths,
+  x: number,
+  y: number,
+  z: number,
+): number {
+  let best = Infinity;
+  let bestDistance = 0;
+  for (let index = 0; index < points.length; index++) {
+    const a = points[index];
+    const b = points[(index + 1) % points.length];
+    const ay = a.y ?? 0;
+    const by = b.y ?? 0;
+    const dx = b.x - a.x;
+    const dy = by - ay;
+    const dz = b.z - a.z;
+    const length2 = dx * dx + dy * dy + dz * dz;
+    const t =
+      length2 > 1e-9
+        ? Math.min(1, Math.max(0, ((x - a.x) * dx + (y - ay) * dy + (z - a.z) * dz) / length2))
+        : 0;
+    const px = a.x + dx * t;
+    const py = ay + dy * t;
+    const pz = a.z + dz * t;
+    const distance = (x - px) ** 2 + (y - py) ** 2 + (z - pz) ** 2;
+    if (distance < best) {
+      best = distance;
+      bestDistance = loop.cumulative[index] + t * loop.lengths[index];
+    }
+  }
+  return bestDistance;
 }
 
 /**
- * Repli quand le cap de la porte ne correspond pas exactement à la trajectoire
- * du joueur : la voiture est assez près du centre de la porte, à la bonne
- * hauteur. Les deux ponts du croisement sont séparés par la tolérance
- * verticale, et `nextSectorGate` interdit de fermer deux fois la même porte.
- *
- * C'est ce test qui débloque un tour où la première porte était prise dans le
- * sens opposé à son vecteur de course : le temps de secteur avance quand même.
+ * Prépare les secteurs : tourne la boucle pour partir de la ligne, calcule les
+ * huit frontières égales et les repères de la mini-carte.
  */
-export function nearSectorGate(
-  current: GatePosition,
-  gate: SectorGate,
-  verticalTolerance = 5,
-): boolean {
-  const dx = current.x - gate.x;
-  const dz = current.z - gate.z;
-  // Distance à la ligne, pas au centre de la porte : un rayon de 16 m
-  // fermerait le secteur 16 m avant le vrai franchissement. On garde une
-  // bande de 6 m autour du plan, assez large pour une image à haute vitesse,
-  // et la largeur latérale de la porte.
-  const along = dx * gate.forwardX + dz * gate.forwardZ;
-  const lateral = dx * -gate.forwardZ + dz * gate.forwardX;
-  return (
-    Math.abs(along) <= 6 &&
-    Math.abs(lateral) <= gate.halfWidth &&
-    Math.abs(current.y - gate.y) <= verticalTolerance
+export function buildSuzukaProgress(
+  map: MapPoint[],
+  startAt: { x: number; z: number },
+): SuzukaProgress {
+  if (map.length < 4) {
+    return {
+      points: map.slice(),
+      total: 0,
+      boundaries: [],
+      markers: [],
+      distanceAt: () => 0,
+    };
+  }
+  // La ligne tombe sur le dernier tronçon, celui que le dessin referme. On
+  // cherche le segment le plus proche en 2D : la hauteur de la ligne n'a pas
+  // d'importance pour choisir le bon tronçon.
+  let lineSegment = 0;
+  let lineT = 0;
+  let lineDistance = Infinity;
+  for (let index = 0; index < map.length; index++) {
+    const a = map[index];
+    const b = map[(index + 1) % map.length];
+    const dx = b.x - a.x;
+    const dz = b.z - a.z;
+    const length2 = dx * dx + dz * dz;
+    const t =
+      length2 > 1e-9
+        ? Math.min(1, Math.max(0, ((startAt.x - a.x) * dx + (startAt.z - a.z) * dz) / length2))
+        : 0;
+    const px = a.x + dx * t;
+    const pz = a.z + dz * t;
+    const distance = Math.hypot(px - startAt.x, pz - startAt.z);
+    if (distance < lineDistance) {
+      lineDistance = distance;
+      lineSegment = index;
+      lineT = t;
+    }
+  }
+
+  // Boucle tournée : la ligne, puis les points suivants. Le dernier point est
+  // le début du tronçon coupé ; la fermeture revient à la ligne.
+  const a = map[lineSegment];
+  const b = map[(lineSegment + 1) % map.length];
+  const points: MapPoint[] = [
+    {
+      x: a.x + (b.x - a.x) * lineT,
+      y: (a.y ?? 0) + ((b.y ?? 0) - (a.y ?? 0)) * lineT,
+      z: a.z + (b.z - a.z) * lineT,
+    },
+  ];
+  for (let index = 1; index <= map.length; index++) {
+    points.push(map[(lineSegment + index) % map.length]);
+  }
+
+  const loop = measureLoop(points);
+  const boundaries = Array.from(
+    { length: SUZUKA_SECTOR_COUNT - 1 },
+    (_, index) => (loop.total * (index + 1)) / SUZUKA_SECTOR_COUNT,
   );
+  const markers = boundaries.map((distance) => {
+    const point = pointAtDistance(points, loop, distance);
+    return { x: point.x, z: point.z };
+  });
+
+  return {
+    points,
+    total: loop.total,
+    boundaries,
+    markers,
+    distanceAt: (x, y, z) => projectOnLoop(points, loop, x, y, z),
+  };
 }
