@@ -1377,6 +1377,19 @@ body.touch #abs-chip {
   font-family: var(--mono);
 }
 
+.sound-credit {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.45;
+}
+
+.sound-credit a {
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 .sound-channels {
   display: grid;
   gap: 2px;

@@ -109,6 +109,7 @@ import { StuntScore } from './game/stunt.ts';
 import { BAVETTE_ANGLE } from './physics/wheelie.ts';
 import { Race } from './game/race.ts';
 import { CarAudio } from './game/audio.ts';
+import { bikeSoundTune, carSoundTune } from './game/carSound.ts';
 import { AudioPanel } from './game/audioPanel.ts';
 import {
   SOUND_CHANNELS,
@@ -1843,27 +1844,14 @@ async function boot() {
 
   function configureAudio(): void {
     if (ridingBike) {
-      // One cylinder, one bang every other turn: that is the thumper. The
-      // quickshifter is a fuel cut, not a dual-clutch fart.
-      audio.configure({
-        redline: bikeSpec.redlineRpm,
-        cylinders: 1,
-        turbo: false,
-        exhaustLevel: 1,
-        engineLevel: 0,
-        transmission: 'quickshift',
-      });
+      // Un gros monocylindre quatre temps : un allumage tous les deux tours.
+      // La boîte est un quickshifter, pas un double embrayage.
+      audio.configure(bikeSoundTune(bikeSpec.redlineRpm));
       return;
     }
-    audio.configure({
-      redline: spec.redlineRpm,
-      cylinders: carDef.id === 'aventador' ? 12 : 4,
-      // The Aventador is the only naturally aspirated car in the garage.
-      turbo: carDef.id !== 'aventador' || setup.engine > 0,
-      exhaustLevel: setup.exhaust,
-      engineLevel: setup.engine,
-      transmission: 'dsg',
-    });
+    // Chaque voiture garde sa vraie architecture, sa suralimentation et sa
+    // boîte : V12, V8, flat-6, rotatif, trois cylindres ou kart deux temps.
+    audio.configure(carSoundTune(carDef.id, spec.redlineRpm, setup));
   }
 
   /**
@@ -3543,6 +3531,9 @@ async function boot() {
     },
     get audioSamples() {
       return audio.loadedSamples;
+    },
+    get audioEngineSamples() {
+      return audio.loadedEngineSamples;
     },
     get drivetrain() {
       const t = vehicle.telemetryState;

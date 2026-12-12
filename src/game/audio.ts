@@ -1,20 +1,25 @@
 /**
- * Fully procedural car audio: no asset downloads, everything is oscillators
- * and filtered noise. The interesting bits are the ones car people listen for:
- * a turbo that spools and flutters, a dual-clutch fart on every upshift, and
- * anti-lag style pops when you lift or bounce off the limiter.
+ * Car audio. The engine tone comes from engine loops: each car plays the two
+ * steady-RPM takes that frame the tachometer, at a playback rate close to 1,
+ * and crossfades between them. That is what gives the growl its grain — the
+ * synthesiser alone always read as a tone generator, not an engine.
  *
- * Two rules keep it clean at high revs:
- *  - the engine is one phase-locked harmonic stack, with no detuned partials
- *    and no inharmonic ratio, so nothing beats like a short audio loop;
- *  - only short one-shots use the recordings. There is no continuous playback
- *    of an engine sample: a recording at its own pitch under an engine that
- *    revs is a second engine droning along, and constantly re-triggered grains
- *    of it read as a train or a broken CV joint in the background.
+ * Synthesis is kept where a loop cannot react live: the turbo spool, the
+ * dump valve and its recorded flutter, the supercharger, the inverter whine,
+ * the gearbox, the tyres, the overrun bangs and the dual-clutch fart. The
+ * harmonic stack stays too, but low under the loops: it reinforces the firing
+ * frequency and is the fallback when no loop is available.
  *
  * Each family has its own bus, so the sound panel can balance them.
  */
 import { fillSeamlessNoise } from './audioDsp.ts';
+import {
+  ENGINE_SAMPLE_ANCHORS,
+  ENGINE_SAMPLE_FILES,
+  engineSampleMix,
+  type EngineSampleId,
+  type EngineSampleProfile,
+} from './engineSamples.ts';
 import {
   DEFAULT_MIX,
   clampChannel,
@@ -22,28 +27,51 @@ import {
   type SoundChannel,
   type SoundMix,
 } from './audioMix.ts';
+import {
+  ENGINE_VOICES,
+  firingFrequency,
+  shiftVoice,
+  type EngineVoice,
+  type Transmission,
+} from './engineVoices.ts';
 
 export interface EngineTune {
   /** Rev limiter, rpm. */
   redline: number;
-  /** Cylinders (or rotors) firing once per revolution. 4 for a four, 12 for
-   *  the V12: it is what gives each car its firing frequency. */
+  /** Cylinders (or rotors). Kept for display and as a fallback. */
   cylinders: number;
-  /** Turbocharged engines flutter and chatter; the base engine does not. */
+  /** Firing pulses per crank revolution: 6 for a V12, 4 for a V8, 3 for a
+   *  six, 2 for a four or a birotor, 1.5 for a three, 1 for a two-stroke
+   *  single, 0.5 for a four-stroke single. */
+  pulsesPerRev?: number;
+  /** Turbocharged engines spool, whistle and flutter. */
   turbo: boolean;
+  /** A belt-driven blower whistles with engine speed instead of boost. */
+  supercharger?: boolean;
+  /** Hybrid assistance: a soft inverter whine under the engine. */
+  electric?: boolean;
   /** 0..2, how open the exhaust is. */
   exhaustLevel: number;
   /** 0..3 engine stage: more induction noise and a harder edge. */
   engineLevel: number;
-  /** A bike has a quickshifter, not a dual clutch: no DSG fart on a shift. */
-  transmission?: 'dsg' | 'quickshift';
+  /** The gearbox decides the shift sound: fart, bark, thump or nothing. */
+  transmission?: Transmission;
+  /** 0..1 overrun pop intensity. Zero means the car never pops. */
+  pops?: number;
+  /** 0..1 dual-clutch fart intensity, only used for a DSG. */
+  dsg?: number;
+  /** Idle rpm, used for the tone floor and the lope. */
+  idle?: number;
+  /** Harmonic colour of the engine. */
+  voice?: EngineVoice;
+  /** Banque de prises de moteur : le timbre de la voiture, transposé au régime. */
+  samples?: EngineSampleProfile;
 }
 
 /**
  * Recordings used as one-shot raw material: the compressor surge on a lift.
- * They live in public/audio and are fetched at start-up. Nothing else is a
- * recording: the engine is synthesised so its pitch is the firing frequency,
- * not a sample played at some other speed.
+ * They live in public/audio and are fetched at start-up, like the engine
+ * loops. The engine loops are played continuously; these two are one-shots.
  */
 const FLUTTER_SAMPLES = ['audio/turbo-flutter-2.mp3', 'audio/turbo-flutter.mp3'];
 const DEER_SAMPLES = {
@@ -54,6 +82,20 @@ const DEER_SAMPLES = {
 } as const;
 
 type NoiseKind = 'lowpass' | 'bandpass' | 'highpass';
+
+/** Niveau efficace d'une prise, pour que toutes arrivent au même volume. */
+function bufferRms(buffer: AudioBuffer): number {
+  let sum = 0;
+  let count = 0;
+  for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
+    const data = buffer.getChannelData(channel);
+    for (let i = 0; i < data.length; i += 4) {
+      sum += data[i] * data[i];
+      count++;
+    }
+  }
+  return Math.sqrt(sum / Math.max(1, count));
+}
 
 /** A band-limited engine waveform, built from integer harmonics only. */
 function engineWave(
@@ -76,19 +118,50 @@ export class CarAudio {
   private master: GainNode | null = null;
   private engineGain: GainNode | null = null;
   private engineFilter: BiquadFilterNode | null = null;
+  /** Chaîne du moteur enregistré : filtre de charge, bus, réverbération. */
+  private sampleBus: GainNode | null = null;
+  private sampleFilter: BiquadFilterNode | null = null;
+  private sampleSources = new Map<
+    EngineSampleId,
+    { source: AudioBufferSourceNode; gain: GainNode; norm: number }
+  >();
+  /** 0..1 : niveau des prises, qui suit la charge et le rupteur. */
+  private sampleFade = 0;
+  /** 0..1 : présence des prises, pour baisser la synthèse sans baisser le son. */
+  private synthFade = 0;
   private toneEdgeGain: GainNode | null = null;
+  private driveGain: GainNode | null = null;
+  private makeupGain: GainNode | null = null;
+  private mechGain: GainNode | null = null;
+  private mechFilter: BiquadFilterNode | null = null;
   private intakeGain: GainNode | null = null;
+  private intakeFilter: BiquadFilterNode | null = null;
+  private intakeBus: GainNode | null = null;
   private exhaustGain: GainNode | null = null;
   private exhaustFilter: BiquadFilterNode | null = null;
   private turboGain: GainNode | null = null;
   private turboOsc: OscillatorNode | null = null;
+  private spoolGain: GainNode | null = null;
+  private superOsc: OscillatorNode | null = null;
+  private superGain: GainNode | null = null;
+  private electricOsc: OscillatorNode | null = null;
+  private electricGain: GainNode | null = null;
+  private gearOsc: OscillatorNode | null = null;
+  private gearGain: GainNode | null = null;
   private tireGain: GainNode | null = null;
+  private tireFilter: BiquadFilterNode | null = null;
+  private rollGain: GainNode | null = null;
+  private rollFilter: BiquadFilterNode | null = null;
   private gravelGain: GainNode | null = null;
+  private gravelFilter: BiquadFilterNode | null = null;
   private windGain: GainNode | null = null;
+  private windFilter: BiquadFilterNode | null = null;
   private oscA: OscillatorNode | null = null;
   private oscB: OscillatorNode | null = null;
   private oscSub: OscillatorNode | null = null;
+  private subGain: GainNode | null = null;
   private lfo: OscillatorNode | null = null;
+  private lfoGain: GainNode | null = null;
   private buses = new Map<SoundChannel, GainNode>();
   private noiseBuffer: AudioBuffer | null = null;
   private muted = false;
@@ -97,6 +170,8 @@ export class CarAudio {
 
   /** Decoded recordings, keyed by their public path. */
   private samples = new Map<string, AudioBuffer>();
+  /** One-shots en cours : un changement de voiture doit les couper. */
+  private oneShots = new Set<AudioScheduledSourceNode>();
   private turboBus: GainNode | null = null;
   private flutterFlip = false;
   private deerVoices = new Set<AudioBufferSourceNode>();
@@ -112,15 +187,22 @@ export class CarAudio {
   private lastPop = 0;
   /** Last overrun burst: a jittery pedal must not machine-gun the pops. */
   private lastLift = -10;
+  private lastBurble = 0;
   private popCount = 0;
   /** How many one-shot effects have fired: used by the smoke test. */
   events = 0;
   private tune: EngineTune = {
     redline: 7300,
     cylinders: 4,
+    pulsesPerRev: 2,
     turbo: false,
     exhaustLevel: 0,
     engineLevel: 0,
+    transmission: 'manual',
+    pops: 0.2,
+    dsg: 0,
+    idle: 900,
+    voice: ENGINE_VOICES.inlineFour,
   };
 
   constructor() {
@@ -135,6 +217,11 @@ export class CarAudio {
   /** Recordings decoded so far (the smoke test checks them all arrive). */
   get loadedSamples(): number {
     return this.samples.size;
+  }
+
+  /** Boucles moteur prêtes à jouer. Zéro = la synthèse seule fait le moteur. */
+  get loadedEngineSamples(): number {
+    return this.sampleSources.size;
   }
 
   init(): void {
@@ -180,6 +267,40 @@ export class CarAudio {
     const windBus = bus('wind');
     const effectsBus = bus('effects');
 
+    // --- Moteur enregistré. Les prises sont sommées ici, passées dans un
+    // filtre qui s'ouvre avec la charge, puis dans une courte réverbération :
+    // sans elle, une boucle sortie du casque sonne collée au micro, pas dans
+    // une rue. Le fader moteur agit sur tout l'ensemble.
+    const sampleFilter = ctx.createBiquadFilter();
+    sampleFilter.type = 'lowpass';
+    sampleFilter.frequency.value = 2200;
+    sampleFilter.Q.value = 0.7;
+    const sampleHighpass = ctx.createBiquadFilter();
+    sampleHighpass.type = 'highpass';
+    sampleHighpass.frequency.value = 30;
+    const sampleBus = ctx.createGain();
+    sampleBus.gain.value = 0;
+    sampleFilter.connect(sampleHighpass);
+    sampleHighpass.connect(sampleBus);
+    sampleBus.connect(engineBus);
+    const impulse = ctx.createBuffer(2, Math.floor(ctx.sampleRate * 0.26), ctx.sampleRate);
+    for (let channel = 0; channel < impulse.numberOfChannels; channel++) {
+      const data = impulse.getChannelData(channel);
+      for (let i = 0; i < data.length; i++) {
+        const t = i / data.length;
+        data[i] = (Math.random() * 2 - 1) * Math.pow(1 - t, 3);
+      }
+    }
+    const room = ctx.createConvolver();
+    room.buffer = impulse;
+    const roomGain = ctx.createGain();
+    roomGain.gain.value = 0.09;
+    sampleBus.connect(room);
+    room.connect(roomGain);
+    roomGain.connect(engineBus);
+    this.sampleFilter = sampleFilter;
+    this.sampleBus = sampleBus;
+
     /** One seamlessly looped noise buffer per voice family. */
     const noise = (seconds: number): AudioBuffer => {
       const buffer = ctx.createBuffer(1, Math.floor(ctx.sampleRate * seconds), ctx.sampleRate);
@@ -195,17 +316,35 @@ export class CarAudio {
 
     // --- Engine: one harmonic stack plus a half-order sub. No detune, no
     // inharmonic partial: every component is locked to the firing frequency,
-    // so the tone cannot beat or repeat like a short sample.
+    // so the tone cannot beat or repeat like a short sample. A soft saturator
+    // gives the exhaust its rasp, and its drive is part of each engine voice.
     const engineGain = ctx.createGain();
     engineGain.gain.value = 0;
+    const driveGain = ctx.createGain();
+    driveGain.gain.value = 2.2;
+    const shaper = ctx.createWaveShaper();
+    const driveCurve = new Float32Array(1024);
+    for (let i = 0; i < driveCurve.length; i++) {
+      const x = (i / (driveCurve.length - 1)) * 2 - 1;
+      driveCurve[i] = Math.tanh(x * 2.4) / Math.tanh(2.4);
+    }
+    shaper.curve = driveCurve;
+    shaper.oversample = '2x';
+    const makeupGain = ctx.createGain();
+    makeupGain.gain.value = 0.28;
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
     filter.frequency.value = 1400;
     filter.Q.value = 0.85;
-    engineGain.connect(filter);
+    engineGain.connect(driveGain);
+    driveGain.connect(shaper);
+    shaper.connect(makeupGain);
+    makeupGain.connect(filter);
     filter.connect(engineBus);
     this.engineGain = engineGain;
     this.engineFilter = filter;
+    this.driveGain = driveGain;
+    this.makeupGain = makeupGain;
 
     const makeOsc = (wave: PeriodicWave, gainValue: number): { osc: OscillatorNode; gain: GainNode } => {
       const osc = ctx.createOscillator();
@@ -233,19 +372,90 @@ export class CarAudio {
     subGain.connect(engineGain);
     sub.start();
     this.oscSub = sub;
+    this.subGain = subGain;
     this.oscB = edge.osc;
 
-    // A slow amplitude wobble at half the firing frequency gives the idle its
-    // lump without adding a second, beating pitch.
+    // A slow amplitude wobble at a fraction of the firing frequency gives the
+    // idle its lump without adding a second, beating pitch.
     const lfo = ctx.createOscillator();
     lfo.type = 'sine';
     lfo.frequency.value = 16;
     const lfoGain = ctx.createGain();
-    lfoGain.gain.value = 0.012;
+    lfoGain.gain.value = 0.02;
     lfo.connect(lfoGain);
     lfoGain.connect(engineGain.gain);
     lfo.start();
     this.lfo = lfo;
+    this.lfoGain = lfoGain;
+
+    // --- Mechanical layer: valvetrain and timing noise. A V12 sounds busy, a
+    // big V8 lazy, a rotary smooth; only the level and the band change.
+    const mech = ctx.createBufferSource();
+    mech.buffer = intakeNoise;
+    mech.loop = true;
+    const mechFilter = ctx.createBiquadFilter();
+    mechFilter.type = 'bandpass';
+    mechFilter.frequency.value = 2200;
+    mechFilter.Q.value = 1.6;
+    const mechGain = ctx.createGain();
+    mechGain.gain.value = 0;
+    mech.connect(mechFilter);
+    mechFilter.connect(mechGain);
+    mechGain.connect(engineBus);
+    mech.start();
+    this.mechGain = mechGain;
+    this.mechFilter = mechFilter;
+
+    // --- Supercharger: a gear-driven whine that follows engine speed, not
+    // boost. It is the Ford GT's signature, not a turbo.
+    const superOsc = ctx.createOscillator();
+    superOsc.type = 'triangle';
+    superOsc.frequency.value = 2200;
+    const superFilter = ctx.createBiquadFilter();
+    superFilter.type = 'lowpass';
+    superFilter.frequency.value = 9000;
+    const superGain = ctx.createGain();
+    superGain.gain.value = 0;
+    superOsc.connect(superFilter);
+    superFilter.connect(superGain);
+    superGain.connect(engineBus);
+    superOsc.start();
+    this.superOsc = superOsc;
+    this.superGain = superGain;
+
+    // --- Hybrid motor: a soft inverter whine under the engine, for the CR-Z
+    // and the F1 car.
+    const electricOsc = ctx.createOscillator();
+    electricOsc.type = 'triangle';
+    electricOsc.frequency.value = 300;
+    const electricFilter = ctx.createBiquadFilter();
+    electricFilter.type = 'lowpass';
+    electricFilter.frequency.value = 4500;
+    const electricGain = ctx.createGain();
+    electricGain.gain.value = 0;
+    electricOsc.connect(electricFilter);
+    electricFilter.connect(electricGain);
+    electricGain.connect(engineBus);
+    electricOsc.start();
+    this.electricOsc = electricOsc;
+    this.electricGain = electricGain;
+
+    // --- Gearbox whine: a narrow band that follows road speed, kept very low.
+    const gearOsc = ctx.createOscillator();
+    gearOsc.type = 'sawtooth';
+    gearOsc.frequency.value = 900;
+    const gearFilter = ctx.createBiquadFilter();
+    gearFilter.type = 'bandpass';
+    gearFilter.frequency.value = 1600;
+    gearFilter.Q.value = 8;
+    const gearGain = ctx.createGain();
+    gearGain.gain.value = 0;
+    gearOsc.connect(gearFilter);
+    gearFilter.connect(gearGain);
+    gearGain.connect(engineBus);
+    gearOsc.start();
+    this.gearOsc = gearOsc;
+    this.gearGain = gearGain;
 
     // --- Intake honk: follows throttle, gets louder with engine work.
     const intake = ctx.createBufferSource();
@@ -262,6 +472,8 @@ export class CarAudio {
     intakeGain.connect(intakeBus);
     intake.start();
     this.intakeGain = intakeGain;
+    this.intakeFilter = intakeFilter;
+    this.intakeBus = intakeBus;
 
     // --- Exhaust rasp.
     const exhaust = ctx.createBufferSource();
@@ -292,6 +504,23 @@ export class CarAudio {
     this.turboOsc = turboOsc;
     this.turboGain = turboGain;
 
+    // The whoosh of air filling the compressor, on top of the whine. It rises
+    // with boost and sits under the engine, not over it.
+    const spool = ctx.createBufferSource();
+    spool.buffer = intakeNoise;
+    spool.loop = true;
+    const spoolFilter = ctx.createBiquadFilter();
+    spoolFilter.type = 'bandpass';
+    spoolFilter.frequency.value = 1500;
+    spoolFilter.Q.value = 1.1;
+    const spoolGain = ctx.createGain();
+    spoolGain.gain.value = 0;
+    spool.connect(spoolFilter);
+    spoolFilter.connect(spoolGain);
+    spoolGain.connect(turboBus);
+    spool.start();
+    this.spoolGain = spoolGain;
+
     // --- Tire squeal.
     const tire = ctx.createBufferSource();
     tire.buffer = tyreNoise;
@@ -307,6 +536,23 @@ export class CarAudio {
     tireGain.connect(tyresBus);
     tire.start();
     this.tireGain = tireGain;
+    this.tireFilter = tireFilter;
+
+    // --- Rolling noise: the tyres on the road at speed, under the squeal.
+    const roll = ctx.createBufferSource();
+    roll.buffer = tyreNoise;
+    roll.loop = true;
+    const rollFilter = ctx.createBiquadFilter();
+    rollFilter.type = 'lowpass';
+    rollFilter.frequency.value = 500;
+    const rollGain = ctx.createGain();
+    rollGain.gain.value = 0;
+    roll.connect(rollFilter);
+    rollFilter.connect(rollGain);
+    rollGain.connect(tyresBus);
+    roll.start();
+    this.rollGain = rollGain;
+    this.rollFilter = rollFilter;
 
     // --- Gravel / grass rumble.
     const gravel = ctx.createBufferSource();
@@ -323,6 +569,7 @@ export class CarAudio {
     gravelGain.connect(gravelBus);
     gravel.start();
     this.gravelGain = gravelGain;
+    this.gravelFilter = gravelFilter;
 
     // --- Wind.
     const wind = ctx.createBufferSource();
@@ -338,9 +585,11 @@ export class CarAudio {
     windGain.connect(windBus);
     wind.start();
     this.windGain = windGain;
+    this.windFilter = windFilter;
 
     // Les sons enregistrés sont décodés après le premier geste du joueur.
     void this.loadSamples(ctx);
+    void this.loadEngineSamples(ctx);
 
     // Bursts and impacts live on the effects bus.
     this.effects = effectsBus;
@@ -368,9 +617,140 @@ export class CarAudio {
     );
   }
 
-  /** Applies the current garage spec: redline, turbo, exhaust, engine stage. */
+  /**
+   * Décode les prises moteur puis lance une boucle par prise, à niveau zéro.
+   * Elles tournent toutes en permanence : changer de voiture ne fait que
+   * changer les fondus, sans recréer de source ni cliquer. Une prise absente
+   * laisse simplement sa place à la synthèse.
+   *
+   * Toutes les sources démarrent au **même instant, à la position zéro**. Les
+   * fichiers ont été coupés sur un nombre entier de cycles et commencent sur
+   * la même phase du fondamental : à vitesse égale, deux prises du même fondu
+   * restent donc en phase. Un démarrage décalé ou aléatoire créait un battement
+   * entre les deux prises au lieu d'un simple changement de timbre.
+   */
+  private async loadEngineSamples(ctx: AudioContext): Promise<void> {
+    const base = import.meta.env.BASE_URL ?? '/';
+    const entries = Object.entries(ENGINE_SAMPLE_FILES) as [EngineSampleId, string][];
+    const decoded = await Promise.all(
+      entries.map(async ([id, path]): Promise<{ id: EngineSampleId; buffer: AudioBuffer } | null> => {
+        try {
+          const response = await fetch(base + path);
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          const buffer = await ctx.decodeAudioData(await response.arrayBuffer());
+          return { id, buffer };
+        } catch (error) {
+          console.warn('[audio]', path, error);
+          return null;
+        }
+      }),
+    );
+    const ready = decoded.filter((entry): entry is { id: EngineSampleId; buffer: AudioBuffer } =>
+      entry !== null,
+    );
+    if (ready.length === 0) return;
+    const startAt = ctx.currentTime + 0.05;
+    for (const { id, buffer } of ready) this.startEngineLoop(ctx, id, buffer, startAt);
+  }
+
+  private startEngineLoop(
+    ctx: AudioContext,
+    id: EngineSampleId,
+    buffer: AudioBuffer,
+    startAt: number,
+  ): void {
+    const filter = this.sampleFilter;
+    if (!filter) return;
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.loop = true;
+    const gain = ctx.createGain();
+    gain.gain.value = 0;
+    source.connect(gain);
+    gain.connect(filter);
+    const rms = bufferRms(buffer);
+    const norm = Math.min(3, Math.max(0.25, 0.075 / Math.max(0.0001, rms)));
+    // La vitesse est déjà celle du ralenti : sinon les premières millisecondes
+    // jouent à la hauteur de la prise et les phases se décalent entre couches.
+    // Elle n'est pas bornée : la source est muette, mais sa phase doit déjà
+    // être celle du régime. Une borne décalait les prises silencieuses, qui
+    // revenaient avec une phase arbitraire au moment de leur fondu.
+    const bias = this.tune.samples?.rateBias ?? 1;
+    source.playbackRate.value =
+      (this.prevRpm / Math.max(1, ENGINE_SAMPLE_ANCHORS[id])) * bias;
+    source.start(startAt, 0);
+    this.sampleSources.set(id, { source, gain, norm });
+  }
+
+  /** Applies the current garage spec: engine voice, turbo, gearbox, pops. */
   configure(tune: EngineTune): void {
-    this.tune = tune;
+    // Un fart de DSG ou un flutter lancé sur la voiture précédente ne doit pas
+    // finir sur la suivante. On coupe les one-shots encore programmés.
+    for (const source of this.oneShots) {
+      try {
+        source.stop();
+      } catch {
+        // Source déjà terminée : rien à faire.
+      }
+    }
+    this.oneShots.clear();
+    this.tune = {
+      ...tune,
+      idle: tune.idle ?? 900,
+      pops: tune.pops ?? 0,
+      dsg: tune.dsg ?? 0,
+      pulsesPerRev: tune.pulsesPerRev ?? tune.cylinders * 0.5,
+      voice: tune.voice ?? ENGINE_VOICES.inlineFour,
+    };
+    // A car switch must not fire a shift or a lift event on the next frame.
+    // Ce bloc passe avant le garde `!ctx` : configurer avant `init` doit
+    // quand même laisser le bon ralenti aux boucles qui vont démarrer.
+    this.boost = 0;
+    this.prevGear = -1;
+    this.prevThrottle = 0;
+    this.prevRpm = this.tune.idle ?? 900;
+    this.lastLift = -10;
+    this.lastBurble = 0;
+    this.lifted = false;
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const voice = this.tune.voice ?? ENGINE_VOICES.inlineFour;
+    const now = ctx.currentTime;
+    // Toutes les prises de la voiture précédente se taisent tout de suite ;
+    // seules celles du nouveau profil seront réanimées par `update`.
+    for (const layer of this.sampleSources.values()) {
+      layer.gain.gain.setTargetAtTime(0, now, 0.03);
+    }
+
+    // New harmonic stacks for the new engine. The frequency is set every
+    // frame; only the colour changes here.
+    this.oscA?.setPeriodicWave(
+      engineWave(ctx, voice.harmonics, voice.rolloff, voice.evenWeight),
+    );
+    this.oscB?.setPeriodicWave(
+      engineWave(ctx, voice.edgeHarmonics, voice.rolloff * 0.9, voice.evenWeight * 0.8),
+    );
+    this.subGain?.gain.setTargetAtTime(voice.sub, now, 0.08);
+    this.lfoGain?.gain.setTargetAtTime(voice.lope, now, 0.1);
+    this.driveGain?.gain.setTargetAtTime(1 + voice.drive * 5, now, 0.08);
+    this.makeupGain?.gain.setTargetAtTime(0.35 / (1 + voice.drive * 1.2), now, 0.08);
+    this.mechFilter?.frequency.setTargetAtTime(voice.mechHz, now, 0.08);
+    this.mechFilter?.Q.setTargetAtTime(voice.mechQ, now, 0.1);
+    this.intakeFilter?.frequency.setTargetAtTime(voice.intakeHz, now, 0.08);
+    this.intakeFilter?.Q.setTargetAtTime(voice.intakeQ, now, 0.1);
+    this.exhaustFilter?.frequency.setTargetAtTime(voice.exhaustHz, now, 0.08);
+    this.exhaustFilter?.Q.setTargetAtTime(voice.exhaustQ, now, 0.1);
+    if (this.engineFilter) this.engineFilter.Q.setTargetAtTime(0.7 + voice.drive * 0.8, now, 0.1);
+
+    if (!this.tune.turbo) {
+      this.turboGain?.gain.setTargetAtTime(0, now, 0.05);
+      this.spoolGain?.gain.setTargetAtTime(0, now, 0.05);
+    }
+    if (!this.tune.supercharger) this.superGain?.gain.setTargetAtTime(0, now, 0.05);
+    if (!this.tune.electric) this.electricGain?.gain.setTargetAtTime(0, now, 0.05);
+    if (this.tune.transmission !== 'dsg' && this.tune.transmission !== 'sequential') {
+      this.gearGain?.gain.setTargetAtTime(0, now, 0.05);
+    }
   }
 
   /** Moves one channel of the mix; the rest keeps playing. */
@@ -426,45 +806,169 @@ export class CarAudio {
     const rate = target > this.boost ? 0.32 : 0.55;
     this.boost += (target - this.boost) * Math.min(1, dt * rate * 10);
 
-    // --- Engine tone. A four-stroke fires half its cylinders per revolution:
-    // two pulses for an inline four, six for the V12, one every other turn for
-    // a single. That frequency, not a pitch bend, is what makes the cars and
-    // the thumper sound like different engines.
-    const pulsesPerRev = Math.max(0.5, tune.cylinders * 0.5);
-    const firing = Math.max(24, (rpm / 60) * pulsesPerRev);
+    // --- Engine tone. The firing frequency comes from the real architecture:
+    // six pulses per turn for the V12, four for the V8, three for the flat-6,
+    // two for the four, 1.5 for the three-cylinder, one for the two-stroke kart.
+    const voice = tune.voice ?? ENGINE_VOICES.inlineFour;
+    const pulsesPerRev = Math.max(0.5, tune.pulsesPerRev ?? tune.cylinders * 0.5);
+    const firing = firingFrequency(rpm, pulsesPerRev);
     this.oscA.frequency.setTargetAtTime(firing, now, 0.03);
     this.oscB.frequency.setTargetAtTime(firing, now, 0.03);
     this.oscSub.frequency.setTargetAtTime(firing * 0.5, now, 0.035);
-    this.lfo?.frequency.setTargetAtTime(Math.max(10, firing * 0.5), now, 0.05);
+    this.lfo?.frequency.setTargetAtTime(firing * voice.lopeRatio, now, 0.05);
 
     const load = Math.max(0.12, throttle);
-    const rpmFactor = Math.min(1, Math.max(0, (rpm - 700) / Math.max(1, tune.redline - 900)));
-    const openExhaust = tune.exhaustLevel * 0.045;
-    this.engineGain.gain.setTargetAtTime(
-      (0.03 + rpmFactor * 0.075 + openExhaust * 0.3) *
-        (grounded ? 1 : 0.6) *
-        (0.6 + load * 0.4),
-      now,
-      0.05,
+    const idle = tune.idle ?? 900;
+    const rpmFactor = Math.min(
+      1,
+      Math.max(0, (rpm - idle * 0.75) / Math.max(1, tune.redline - idle)),
     );
-    this.toneEdgeGain?.gain.setTargetAtTime(0.1 + throttle * 0.16 + rpmFactor * 0.06, now, 0.06);
+    const openExhaust = tune.exhaustLevel * 0.045;
+    // A limiter cuts the ignition in 70 ms blocks: the engine has to sound like
+    // it is hitting a wall, not like it is still pulling.
+    const limiterCut =
+      limiter && throttle > 0.25 && Math.floor(now / 0.07) % 2 === 0 ? 0.3 : 1;
+
+    // --- Moteur enregistré. La vitesse de lecture suit le régime, pas une
+    // hauteur fixe : c'est ce qui fait chanter la prise au lieu de la répéter.
+    // Deux prises se recouvrent au passage de régime, et le filtre s'ouvre
+    // avec la charge comme un papillon qu'on ouvre.
+    // Une boucle encore en téléchargement ne doit pas baisser le moteur : le
+    // mélange est normalisé sur celles qui sont déjà là, quitte à n'en jouer
+    // qu'une. Si aucune ne couvre ce régime, la synthèse reprend la main.
+    const loadedSamples = new Set(this.sampleSources.keys());
+    const sampleVoices = tune.samples
+      ? engineSampleMix(tune.samples, rpm, loadedSamples)
+      : [];
+    // Toutes les prises du profil suivent le régime, même celles qui sont
+    // muettes à cet instant. C'est ce qui garde leur phase : une prise qui
+    // n'était mise à jour qu'au moment de son fondu arrivait avec une phase
+    // arbitraire et annulait le fondamental de l'autre prise. La vitesse n'est
+    // pas bornée ici ; les prises hors de portée restent simplement à gain nul.
+    if (tune.samples) {
+      const bias = tune.samples.rateBias ?? 1;
+      for (const layer of tune.samples.layers) {
+        const source = this.sampleSources.get(layer.sample);
+        if (!source) continue;
+        source.source.playbackRate.setValueAtTime(
+          (rpm / Math.max(1, ENGINE_SAMPLE_ANCHORS[layer.sample])) * bias,
+          now,
+        );
+      }
+    }
+    const usedSamples = new Set<EngineSampleId>();
+    let sampleLoad = 0;
+    for (const voice of sampleVoices) {
+      const layer = this.sampleSources.get(voice.sample);
+      if (!layer) continue;
+      usedSamples.add(voice.sample);
+      sampleLoad += voice.gain;
+      layer.gain.gain.setTargetAtTime(voice.gain * layer.norm, now, 0.055);
+    }
+    for (const layer of tune.samples?.layers ?? []) {
+      if (usedSamples.has(layer.sample)) continue;
+      this.sampleSources.get(layer.sample)?.gain.gain.setTargetAtTime(0, now, 0.06);
+    }
+    // La charge compte plus que le régime : un moteur au ralenti ou au lever
+    // de pied est nettement plus discret qu'à pleine ouverture. L'ancienne
+    // plage (0,72 à 1,06) gardait le même volume dans les deux cas et donnait
+    // un moteur « enregistré », pas un moteur qu'on conduit.
+    const sampleLevel =
+      (0.64 + rpmFactor * 0.42) *
+      (0.6 + throttle * 0.45) *
+      (grounded ? 1 : 0.7) *
+      limiterCut;
+    const sampleTarget = Math.min(1, sampleLoad) * sampleLevel;
+    this.sampleFade += (sampleTarget - this.sampleFade) * Math.min(1, dt * 4);
+    if (this.sampleBus) this.sampleBus.gain.setTargetAtTime(this.sampleFade, now, 0.06);
+    if (this.sampleFilter) {
+      // La base du filtre vient de la voix du moteur : un flat-6 reste plus
+      // clair qu'un V8, même quand les deux jouent une boucle proche.
+      const base = 1200 + (voice.filterBase ?? 800) * 0.45;
+      // Papillon fermé : le haut du spectre se referme. C'est ce contraste
+      // qui distingue une accélération d'un lever de pied, plus encore que le
+      // volume.
+      const sampleCutoff =
+        base +
+        throttle * 4800 +
+        rpmFactor * (2200 + throttle * 4200) +
+        tune.engineLevel * 260;
+      this.sampleFilter.frequency.setTargetAtTime(
+        Math.min(16000, Math.max(700, sampleCutoff)),
+        now,
+        0.07,
+      );
+    }
+    // La synthèse descend dès que les prises sont là, mais garde le grave et
+    // la fréquence d'allumage : elle est le filet si un fichier manque.
+    const presence = sampleLoad > 0 ? Math.min(1, sampleLoad * 1.25) : 0;
+    this.synthFade += (presence - this.synthFade) * Math.min(1, dt * 4);
+    const synthScale = 1 - 0.96 * this.synthFade;
+    this.engineGain.gain.setTargetAtTime(
+      (0.035 + rpmFactor * 0.085 + openExhaust * 0.3) *
+        (grounded ? 1 : 0.55) *
+        (0.58 + load * 0.42) *
+        limiterCut *
+        synthScale,
+      now,
+      0.04,
+    );
+    // Le bord harmonique de la synthèse suit le même effacement que le reste :
+    // sans cela, un résidu de dent de scie restait au-dessus des prises et
+    // redonnait l'impression d'un moteur généré.
+    this.toneEdgeGain?.gain.setTargetAtTime(
+      voice.edge * (0.55 + throttle * 0.45) * (0.75 + rpmFactor * 0.25) * synthScale,
+      now,
+      0.06,
+    );
     if (this.engineFilter) {
       this.engineFilter.frequency.setTargetAtTime(
-        700 + rpmFactor * 3600 + throttle * 500 + tune.engineLevel * 240,
+        voice.filterBase + rpmFactor * voice.filterSpan + throttle * 450 + tune.engineLevel * 220,
+        now,
+        0.06,
+      );
+    }
+    if (this.driveGain) {
+      this.driveGain.gain.setTargetAtTime(
+        1 + voice.drive * 5 + rpmFactor * 1.5,
+        now,
+        0.06,
+      );
+    }
+    if (this.mechGain && this.mechFilter) {
+      this.mechFilter.frequency.setTargetAtTime(voice.mechHz + rpmFactor * 700, now, 0.08);
+      this.mechGain.gain.setTargetAtTime(
+        voice.mech *
+          (0.3 + rpmFactor * 0.9) *
+          (0.45 + throttle * 0.55) *
+          (grounded ? 1 : 0.4) *
+          (1 - 0.45 * this.synthFade),
         now,
         0.06,
       );
     }
     if (this.intakeGain) {
       this.intakeGain.gain.setTargetAtTime(
-        (0.01 + rpmFactor * 0.026) * throttle * (1 + tune.engineLevel * 0.3),
+        (0.008 + rpmFactor * 0.028) *
+          throttle *
+          (1 + tune.engineLevel * 0.35) *
+          (1 - 0.55 * this.synthFade),
         now,
         0.05,
       );
     }
+    if (this.intakeFilter) {
+      this.intakeFilter.frequency.setTargetAtTime(
+        voice.intakeHz + rpmFactor * voice.intakeSpan + throttle * 250,
+        now,
+        0.07,
+      );
+    }
     if (this.exhaustGain) {
       this.exhaustGain.gain.setTargetAtTime(
-        (0.007 + throttle * 0.042 * (0.35 + rpmFactor)) * (1 + tune.exhaustLevel * 0.55),
+        (0.006 + throttle * 0.045 * (0.3 + rpmFactor)) *
+          (1 + tune.exhaustLevel * 0.55) *
+          (1 - 0.55 * this.synthFade),
         now,
         0.05,
       );
@@ -473,18 +977,80 @@ export class CarAudio {
       // The rasp is a resonance of the exhaust, so its band follows the firing
       // frequency instead of sitting at a fixed 240 Hz: a fixed band thins out
       // as the engine revs and leaves a whistle behind.
-      this.exhaustFilter.frequency.setTargetAtTime(140 + firing * 1.15, now, 0.05);
+      this.exhaustFilter.frequency.setTargetAtTime(
+        voice.exhaustHz + firing * voice.exhaustTrack,
+        now,
+        0.05,
+      );
     }
     if (this.turboOsc && this.turboGain) {
       // Keep the whine under the engine: it used to sit on top at half revs.
       this.turboOsc.frequency.setTargetAtTime(900 + this.boost * 3400 + rpmFactor * 500, now, 0.08);
-      this.turboGain.gain.setTargetAtTime(this.boost * 0.006 * (1 + tune.engineLevel * 0.4), now, 0.12);
+      this.turboGain.gain.setTargetAtTime(
+        tune.turbo ? this.boost * 0.014 * (1 + tune.engineLevel * 0.4) : 0,
+        now,
+        0.12,
+      );
+    }
+    if (this.spoolGain) {
+      this.spoolGain.gain.setTargetAtTime(
+        tune.turbo ? this.boost * (0.0035 + throttle * 0.006) : 0,
+        now,
+        0.08,
+      );
+    }
+    if (this.superOsc && this.superGain) {
+      this.superOsc.frequency.setTargetAtTime(1200 + rpm * 1.05 + throttle * 200, now, 0.05);
+      this.superGain.gain.setTargetAtTime(
+        tune.supercharger
+          ? (0.004 + rpmFactor * 0.016) * (0.35 + throttle * 0.65) * (grounded ? 1 : 0.6)
+          : 0,
+        now,
+        0.08,
+      );
+    }
+    if (this.electricOsc && this.electricGain) {
+      // Un sifflement d'onduleur, pas un bourdon : il doit passer au-dessus du
+      // moteur thermique, surtout sur la CR-Z qui reste feutrée.
+      this.electricOsc.frequency.setTargetAtTime(1200 + speed * 35 + throttle * 300, now, 0.08);
+      this.electricGain.gain.setTargetAtTime(
+        tune.electric ? 0.004 + throttle * 0.008 + Math.min(0.006, speed * 0.00015) : 0,
+        now,
+        0.1,
+      );
+    }
+    if (this.gearOsc && this.gearGain) {
+      this.gearOsc.frequency.setTargetAtTime(500 + speed * 26 + gear * 40, now, 0.08);
+      this.gearGain.gain.setTargetAtTime(
+        tune.transmission === 'dsg' || tune.transmission === 'sequential'
+          ? Math.min(0.0035, speed * 0.00007) * (0.4 + throttle * 0.6)
+          : 0,
+        now,
+        0.1,
+      );
     }
     if (this.tireGain) {
       const squeal = offRoad
         ? 0
         : Math.min(1, Math.max(0, (Math.abs(slip) - 0.12) / 0.35));
       this.tireGain.gain.setTargetAtTime(squeal * 0.12 * Math.min(1, speed / 18), now, 0.06);
+    }
+    if (this.tireFilter) {
+      this.tireFilter.frequency.setTargetAtTime(
+        1000 + Math.min(1, Math.abs(slip)) * 1200 + speed * 4,
+        now,
+        0.08,
+      );
+    }
+    if (this.rollGain) {
+      this.rollGain.gain.setTargetAtTime(
+        grounded && !offRoad ? Math.min(0.028, speed * 0.00055) : 0,
+        now,
+        0.1,
+      );
+    }
+    if (this.rollFilter) {
+      this.rollFilter.frequency.setTargetAtTime(350 + speed * 6, now, 0.1);
     }
     if (this.gravelGain) {
       this.gravelGain.gain.setTargetAtTime(
@@ -493,23 +1059,61 @@ export class CarAudio {
         0.09,
       );
     }
+    if (this.gravelFilter) {
+      this.gravelFilter.frequency.setTargetAtTime(
+        420 + speed * 8 + roughness * 200,
+        now,
+        0.1,
+      );
+    }
     if (this.windGain) {
-      this.windGain.gain.setTargetAtTime(Math.min(0.1, (speed * speed) / 42000), now, 0.1);
+      this.windGain.gain.setTargetAtTime(Math.min(0.12, (speed * speed) / 38000), now, 0.1);
+    }
+    if (this.windFilter) {
+      this.windFilter.frequency.setTargetAtTime(320 + speed * 10, now, 0.1);
     }
     // --- Events -----------------------------------------------------------
-    // Upshift under load: dual-clutch fart (a hard, short, low thump), then the
-    // unburnt fuel lighting off in the hot exhaust a moment later.
+    const pops = tune.pops ?? 0;
+    const dsg = tune.dsg ?? 0;
+    // Upshift under load: the gearbox decides the sound. A dual clutch farts
+    // and lights the exhaust; a sequential box barks; a manual just cuts; a
+    // kart does nothing at all.
     if (gear > this.prevGear && this.prevThrottle > 0.35 && this.prevGear > 0) {
-      if (tune.transmission === 'quickshift') {
-        // A quickshifter cuts the ignition for a few milliseconds: one hard
-        // bark through the open pipe, no torque-converter fart.
-        this.bang(0.5 + Math.min(0.4, this.prevRpm / 9000), 0.03);
-      } else {
-        this.dsgFart(this.prevThrottle, rpm);
-        if (tune.exhaustLevel > 0 || this.prevRpm > 4500) {
-          this.bang(0.45 + Math.min(0.5, this.prevRpm / 8000), 0.06 + Math.random() * 0.05);
+      const kind = shiftVoice(tune.transmission, dsg);
+      if (kind === 'dsg') {
+        this.dsgFart(this.prevThrottle, this.prevRpm, dsg);
+        if (pops > 0.15) {
+          this.bang(
+            (0.35 + pops * 0.5) * (0.5 + Math.min(0.5, this.prevRpm / 9000)),
+            0.05 + Math.random() * 0.04,
+          );
         }
+      } else if (kind === 'bark') {
+        // A quickshifter or a sequential box cuts the ignition for a few
+        // milliseconds: one hard bark through the open pipe, no fart.
+        this.bang(0.25 + Math.min(0.35, this.prevRpm / 12000), 0.02);
+        if (tune.turbo) {
+          this.burst({
+            freq: 1200,
+            q: 1.1,
+            type: 'bandpass',
+            gain: 0.025,
+            decay: 0.07,
+            output: this.intakeBus,
+          });
+        }
+      } else if (kind === 'thump' && pops > 0.25 && this.prevRpm > 4800) {
+        // A manual car at full throttle: a small ignition cut, not a DSG fart.
+        this.bang(0.1 + pops * 0.2, 0.03);
       }
+    } else if (
+      gear < this.prevGear &&
+      this.prevGear > 1 &&
+      pops > 0.3 &&
+      this.prevRpm > 3800
+    ) {
+      // Un rétrogradage sur une ligne libérée crache un coup sec, pas un fart.
+      this.bang(0.12 + pops * 0.2, 0.01);
     }
     // Lift off at revs: overrun bangs, wastegate chatter and turbo flutter.
     // The pedals are smoothed, so a lift never crosses from 1 to 0 in a single
@@ -520,26 +1124,43 @@ export class CarAudio {
       if (this.prevRpm > 3200 && now - this.lastLift > 0.9) {
         this.lastLift = now;
         const strength = Math.min(1, (this.prevRpm - 2600) / 3800);
-        this.pops(3 + Math.round(strength * 5), strength * 0.95 + tune.exhaustLevel * 0.15);
+        if (pops > 0.05) {
+          this.pops(1 + Math.round(strength * (1 + pops * 6)), strength * pops);
+        }
+        // Both turbo voices stay: the blow-off "psh" and the recorded surge.
         if (this.boost > 0.18) this.blowOff(this.boost);
-        // The recording is the "stu stu stu" itself: the synthesized chirps sit
-        // under it, they never carry it on their own.
         if (tune.turbo && this.boost > 0.1) this.flutter(this.boost);
       }
     }
     if (throttle > 0.62) this.lifted = false;
-    // Bouncing off the limiter: anti-lag bangs, not a clean cut.
+    // Overrun burble: a big turbo engine keeps crackling while the revs fall,
+    // but never becomes a machine gun.
+    if (
+      this.lifted &&
+      pops > 0.35 &&
+      throttle < 0.2 &&
+      this.prevRpm > 4200 &&
+      speed > 4 &&
+      now - this.lastBurble > 0.3 + Math.random() * 0.18
+    ) {
+      this.lastBurble = now;
+      this.bang(0.16 + pops * 0.24, 0);
+    }
+    // Bouncing off the limiter: a hard ignition cut, plus anti-lag bangs only
+    // on the cars that have them.
     if (limiter && throttle > 0.35 && now - this.lastPop > 0.16) {
       this.lastPop = now;
       this.popCount = (this.popCount + 3) % 3;
-      if (this.popCount === 0) this.pops(1, 0.75 + Math.random() * 0.25);
-      if (this.boost > 0.3 && Math.random() > 0.55) this.burst({
-        freq: 2600,
-        q: 1.2,
-        type: 'bandpass',
-        gain: 0.045 + this.boost * 0.045,
-        decay: 0.035,
-      });
+      if (pops > 0.05 && this.popCount === 0) this.pops(1, 0.5 + pops * 0.5);
+      if (pops > 0.4 && this.boost > 0.3 && Math.random() > 0.55) {
+        this.burst({
+          freq: 2600,
+          q: 1.2,
+          type: 'bandpass',
+          gain: 0.045 + this.boost * 0.045,
+          decay: 0.035,
+        });
+      }
     }
 
     this.prevGear = gear;
@@ -552,16 +1173,17 @@ export class CarAudio {
    * like a hiss, so the fart is a saw whose pitch collapses through a resonant
    * lowpass, with the clutch slap on top.
    */
-  private dsgFart(throttle: number, rpm: number): void {
+  private dsgFart(throttle: number, rpm: number, amount = 1): void {
     const ctx = this.ctx;
     const output = this.effects;
     if (!ctx || !output) return;
     this.events++;
-    const strength = 1 + throttle * 0.45;
+    const strength = (1 + throttle * 0.45) * Math.max(0.2, amount);
     const now = ctx.currentTime;
     const base = 96 + Math.min(1, rpm / 8000) * 46;
 
     const osc = ctx.createOscillator();
+    this.track(osc);
     osc.type = 'sawtooth';
     osc.frequency.setValueAtTime(base * 1.15, now);
     osc.frequency.exponentialRampToValueAtTime(base * 0.52, now + 0.11);
@@ -582,6 +1204,22 @@ export class CarAudio {
     gain.connect(output);
     osc.start(now);
     osc.stop(now + 0.15);
+
+    // The clutch pack takes up the torque with a low, short thump. Without it
+    // the fart sounds like a buzzer instead of a gearbox.
+    const thump = ctx.createOscillator();
+    this.track(thump);
+    thump.type = 'sine';
+    thump.frequency.setValueAtTime(78, now);
+    thump.frequency.exponentialRampToValueAtTime(36, now + 0.12);
+    const thumpGain = ctx.createGain();
+    thumpGain.gain.setValueAtTime(0.0001, now);
+    thumpGain.gain.exponentialRampToValueAtTime(0.24 * strength, now + 0.006);
+    thumpGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
+    thump.connect(thumpGain);
+    thumpGain.connect(output);
+    thump.start(now);
+    thump.stop(now + 0.16);
 
     this.burst({ freq: 1400, q: 1.6, type: 'bandpass', gain: 0.05 * strength, decay: 0.03 });
   }
@@ -615,6 +1253,7 @@ export class CarAudio {
       delay,
     });
     const osc = ctx.createOscillator();
+    this.track(osc);
     osc.type = 'sine';
     const start = now;
     osc.frequency.setValueAtTime(120 + Math.random() * 50, start);
@@ -632,9 +1271,9 @@ export class CarAudio {
   /** Overrun bangs: a handful of uneven shots, never a machine gun. */
   private pops(count: number, strength: number): void {
     if (!this.ctx) return;
-    for (let i = 0; i < count; i++) {
+    for (let i = 0; i < Math.min(8, count); i++) {
       const delay = i * (0.035 + Math.random() * 0.05);
-      this.bang((0.55 + Math.random() * 0.45) * Math.max(0.35, strength), delay);
+      this.bang((0.55 + Math.random() * 0.45) * Math.max(0.08, strength), delay);
     }
   }
 
@@ -688,6 +1327,7 @@ export class CarAudio {
     const now = ctx.currentTime;
     const rate = 0.88 + boost * 0.4 + Math.random() * 0.06;
     const source = ctx.createBufferSource();
+    this.track(source);
     source.buffer = buffer;
     source.playbackRate.value = rate;
 
@@ -712,6 +1352,13 @@ export class CarAudio {
     source.stop(now + buffer.duration / rate + 0.05);
   }
 
+  /** Suit une source one-shot pour pouvoir la couper au changement de voiture. */
+  private track<T extends AudioScheduledSourceNode>(source: T): T {
+    this.oneShots.add(source);
+    source.onended = () => this.oneShots.delete(source);
+    return source;
+  }
+
   /** One filtered noise burst with an attack/decay envelope. */
   private burst(opts: {
     freq: number;
@@ -731,6 +1378,7 @@ export class CarAudio {
     if (!ctx || !output || !buffer) return;
 
     const source = ctx.createBufferSource();
+    this.track(source);
     source.buffer = buffer;
     const filter = ctx.createBiquadFilter();
     filter.type = opts.type ?? 'bandpass';
@@ -821,6 +1469,7 @@ export class CarAudio {
     const ctx = this.ctx;
     if (!ctx || !this.effects || !this.noiseBuffer) return;
     const source = ctx.createBufferSource();
+    this.track(source);
     source.buffer = this.noiseBuffer;
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';

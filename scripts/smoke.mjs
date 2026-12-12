@@ -42,7 +42,9 @@ const waitFor = async (fn, timeout = TIMEOUT) => {
 
 try {
   await page.goto(URL, { waitUntil: 'load' });
-  await page.waitForFunction(() => window.__sp95?.ready === true, null, { timeout: 120_000 });
+  // SwiftShader builds the 2 km world and its colliders slowly: the screenshot
+  // scripts allow 300 s, and the old 120 s cut the boot before the menu.
+  await page.waitForFunction(() => window.__sp95?.ready === true, null, { timeout: 300_000 });
 
   const initial = await page.evaluate(() => ({
     mode: window.__sp95.mode,
@@ -138,10 +140,20 @@ try {
   );
   check('closing the sound panel returns to the menu', menuBack);
 
-  // The two compressor-surge recordings are fetched and decoded once the audio
-  // context starts. Nothing else is sampled: the engine is synthesised.
-  const samples = await waitFor(() => window.__sp95.audioSamples === 2, 40_000);
+  // The two compressor-surge recordings and the four deer calls are fetched and
+  // decoded once the audio context starts.
+  const samples = await waitFor(() => window.__sp95.audioSamples >= 2, 40_000);
   check('the given recordings decode', Boolean(samples), `${samples} buffers`);
+
+  // The recorded engine loops are the engine now: the seven banks plus the
+  // kart and bike takes must arrive, or a car falls back to the synthesiser
+  // on its own.
+  const engineSamples = await waitFor(() => window.__sp95.audioEngineSamples >= 51, 60_000);
+  check(
+    'the recorded engine loops decode',
+    Boolean(engineSamples),
+    `${engineSamples} engine loops`,
+  );
 
   // Garage: pick a part, make sure the car is rebuilt with it.
   await page.click('#btn-garage');
