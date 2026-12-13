@@ -12,6 +12,13 @@ banque commencent sur la même phase du fondamental. Sa hauteur réelle est
 mesurée : le jeu s'en sert d'ancrage pour la lire au régime demandé, sans la
 transposer. Les fichiers sont réencodés en Ogg Vorbis mono 44,1 kHz.
 
+Le niveau de chaque prise est égalisé sur sa **sonie mesurée** (LUFS, BS.1770)
+après le passe-haut à 30 Hz de la lecture, pas sur son seul RMS : le ralenti
+moto, très chargé en sous-grave, paraissait sinon 8 dB plus faible que la prise
+sportive. `scripts/analyze-engine-audio.py` reproduit ces mesures, donne les
+corrections appliquées et vérifie qu'aucun raccord de boucle ne produit de
+transitoire aigu (numpy, scipy et soundfile requis).
+
 ## Voitures — Wikimedia Commons, CC BY 3.0
 
 | Banque | Voiture enregistrée | Auteur | Source |

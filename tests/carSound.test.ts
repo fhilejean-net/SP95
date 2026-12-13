@@ -9,6 +9,7 @@ import {
   ENGINE_BANKS,
   ENGINE_SAMPLE_ANCHORS,
   ENGINE_SAMPLE_FILES,
+  ENGINE_SAMPLE_LOUDNESS_TRIMS,
   ENGINE_SAMPLE_PROFILES,
   ENGINE_SAMPLE_PULSES,
   engineSampleMix,
@@ -248,6 +249,52 @@ test('chaque ancrage est le régime réel mesuré de sa prise', () => {
   assert.equal(ENGINE_SAMPLE_ANCHORS.kart, 7740);
   assert.equal(ENGINE_SAMPLE_ANCHORS.bikeIdle, 1050);
   assert.equal(ENGINE_SAMPLE_ANCHORS.bikeRev, 10458);
+});
+
+test('la sonie de chaque prise est corrigée après le passe-haut de lecture', () => {
+  const ids = Object.keys(ENGINE_SAMPLE_FILES) as EngineSampleId[];
+  assert.equal(Object.keys(ENGINE_SAMPLE_LOUDNESS_TRIMS).length, ids.length);
+  for (const id of ids) {
+    const trim = ENGINE_SAMPLE_LOUDNESS_TRIMS[id];
+    assert.ok(trim >= 0.7 && trim <= 1.5, `${id} : correction ${trim}`);
+  }
+  // Le RMS brut du ralenti moto est gonflé par du sous-grave coupé au jeu :
+  // sans correction il arrive bien sous la prise sportive. La V12 5 000, elle,
+  // est trop brillante et doit être baissée par rapport à ses voisines.
+  assert.ok(
+    ENGINE_SAMPLE_LOUDNESS_TRIMS.bikeIdle > ENGINE_SAMPLE_LOUDNESS_TRIMS.bikeRev,
+    'le ralenti moto doit être relevé',
+  );
+  assert.ok(ENGINE_SAMPLE_LOUDNESS_TRIMS.v12_5000 < 0.8, 'la V12 5 000 doit être baissée');
+  assert.ok(ENGINE_SAMPLE_LOUDNESS_TRIMS.i4civic_2000 > 1.1, 'la Civic 2 000 doit être relevée');
+});
+
+test('la moto ne coupe pas son ralenti d’un coup à 2 730 tr/min', () => {
+  const before = engineSampleMix(BIKE_SAMPLE_PROFILE, 2720);
+  const after = engineSampleMix(BIKE_SAMPLE_PROFILE, 2740);
+  const idle = before.find((voice) => voice.sample === 'bikeIdle');
+  const rev = before.find((voice) => voice.sample === 'bikeRev');
+  assert.ok(idle && rev, 'les deux boucles doivent se recouvrir avant la borne');
+  assert.ok(idle.gain < 0.1, `le ralenti pèse encore ${idle.gain.toFixed(2)}`);
+  assert.ok(rev.gain > 0.9, `la prise sportive ne prend pas le relais : ${rev.gain.toFixed(2)}`);
+  const power = (mix: EngineSampleVoice[]): number =>
+    mix.reduce((sum, voice) => sum + voice.gain * voice.gain, 0);
+  assert.ok(Math.abs(power(before) - 1) < 1e-6);
+  assert.ok(Math.abs(power(after) - 1) < 1e-6);
+  assert.ok(power(after) - power(before) < 0.1, 'pas de marche de niveau à la borne');
+});
+
+test('une prise qui atteint sa limite de vitesse s’éteint sans marche', () => {
+  const profile = { layers: [{ sample: 'v8_6000' as EngineSampleId }] };
+  const anchor = ENGINE_SAMPLE_ANCHORS.v8_6000;
+  const near = engineSampleMix(profile, anchor * 2.59);
+  assert.equal(near.length, 1);
+  assert.ok(near[0].gain < 0.1, `gain ${near[0].gain} trop haut à la limite`);
+  assert.equal(engineSampleMix(profile, anchor * 2.61).length, 0);
+
+  const low = engineSampleMix(profile, anchor * 0.21);
+  assert.equal(low.length, 1);
+  assert.ok(low[0].gain < 0.3, `gain ${low[0].gain} trop haut sous la limite`);
 });
 
 test('au fondu, les deux prises allument exactement au même régime', () => {

@@ -17,6 +17,11 @@
  *
  * Les prises de kart et de moto restent les boucles de vinish.dev.
  *
+ * La sonie de chaque prise est mesurée hors du sous-grave que le jeu coupe à
+ * la lecture, puis corrigée : deux prises voisines du fondu doivent sortir au
+ * même niveau perçu, pas seulement au même RMS. La table est produite par
+ * `scripts/analyze-engine-audio.py`, qui vérifie aussi les raccords de boucle.
+ *
  * Ce fichier ne touche pas au Web Audio : uniquement des nombres, pour que les
  * tests vérifient la répartition sans navigateur.
  */
@@ -170,6 +175,71 @@ pulses.bikeRev = 2;
 
 export const ENGINE_SAMPLE_PULSES: Readonly<Record<EngineSampleId, number>> = pulses;
 
+/**
+ * Correction de sonie de chaque prise, mesurée par
+ * `scripts/analyze-engine-audio.py` : LUFS (BS.1770) moins le RMS après le
+ * passe-haut 30 Hz de la lecture, ramené à la médiane des prises.
+ *
+ * Sans elle, le ralenti moto — dont le RMS brut est gonflé par du sous-grave
+ * que le jeu coupe — arrivait 8 dB sous la prise sportive, et la prise V12
+ * 5 000 sortait 2 dB au-dessus de ses voisines. La correction s'applique au
+ * gain de chaque prise, après la normalisation RMS ; le fondu garde sa
+ * puissance constante.
+ */
+export const ENGINE_SAMPLE_LOUDNESS_TRIMS: Readonly<Record<EngineSampleId, number>> = {
+  v12_950: 1.042,
+  v12_2000: 0.954,
+  v12_3000: 0.882,
+  v12_4000: 0.931,
+  v12_5000: 0.764,
+  v12_6000: 0.885,
+  v12_7000: 0.935,
+  v12_8000: 0.885,
+  flat6_2000: 0.833,
+  flat6_3000: 0.894,
+  flat6_4000: 1.061,
+  flat6_5000: 0.963,
+  flat6_6000: 1.009,
+  flat6_7000: 1.038,
+  flat6_8000: 0.925,
+  v8_900: 1.231,
+  v8_2000: 1.073,
+  v8_3000: 1.002,
+  v8_4000: 0.985,
+  v8_5000: 1.026,
+  v8_6000: 1.197,
+  i6_850: 1.009,
+  i6_2000: 1.018,
+  i6_3000: 0.981,
+  i6_4000: 1.011,
+  i6_5000: 0.941,
+  i6_6000: 0.998,
+  i6_7000: 0.987,
+  rotary_2000: 0.896,
+  rotary_3000: 0.926,
+  rotary_4000: 1.002,
+  rotary_5000: 1.018,
+  rotary_6000: 1.019,
+  rotary_7000: 0.974,
+  rotary_8000: 0.963,
+  i4civic_800: 1.193,
+  i4civic_2000: 1.229,
+  i4civic_3000: 1.155,
+  i4civic_4000: 1.033,
+  i4civic_5000: 1.131,
+  i4civic_6000: 1.051,
+  i4na_2000: 1.047,
+  i4na_3000: 1.112,
+  i4na_4000: 1.007,
+  i4na_5000: 0.908,
+  i4na_6000: 0.909,
+  i4na_7000: 0.998,
+  i4na_8000: 0.98,
+  kart: 1.052,
+  bikeIdle: 1.274,
+  bikeRev: 0.997,
+};
+
 export interface EngineSampleLayer {
   sample: EngineSampleId;
   /**
@@ -270,6 +340,18 @@ function clamp(value: number, min: number, max: number): number {
 }
 
 /**
+ * Poids d'une prise selon sa vitesse de lecture. Il vaut 1 dans la plage
+ * utile et s'éteint sur les 0,05 ou 0,2 derniers points de vitesse, pour que
+ * l'entrée ou la sortie d'une prise ne fasse jamais de marche de niveau.
+ */
+function rateWeight(rate: number): number {
+  if (rate < 0.2 || rate > 2.6) return 0;
+  if (rate < 0.25) return (rate - 0.2) / 0.05;
+  if (rate > 2.4) return (2.6 - rate) / 0.2;
+  return 1;
+}
+
+/**
  * Mélange à jouer pour un régime donné : la prise juste en dessous, celle juste
  * au-dessus, leur niveau et leur vitesse de lecture.
  *
@@ -286,45 +368,53 @@ export function engineSampleMix(
   available?: ReadonlySet<EngineSampleId>,
 ): EngineSampleVoice[] {
   const bias = profile.rateBias ?? 1;
-  const layers = profile.layers.filter((layer) => {
-    if (available && !available.has(layer.sample)) return false;
-    const rate = (rpm / Math.max(1, ENGINE_SAMPLE_ANCHORS[layer.sample])) * bias;
-    // Une prise absente laisse sa place, mais une prise trop loin du régime
-    // ne doit pas être étirée jusqu'à mentir : au-delà de 2,6× ou sous 0,2×,
-    // c'est la synthèse qui reprend, pas un ralenti transposé au rupteur.
-    return rate >= 0.2 && rate <= 2.6;
+  // Une prise trop loin du régime ne doit pas être étirée jusqu'à mentir :
+  // au-delà de 2,6× ou sous 0,2×, c'est la synthèse qui reprend. Le poids
+  // s'éteint progressivement avant ces bornes : sans lui, la moto perdait sa
+  // prise de ralenti d'un seul coup à 2 730 tr/min, au milieu de la montée.
+  const layers = profile.layers.flatMap((layer) => {
+    if (available && !available.has(layer.sample)) return [];
+    const anchor = Math.max(1, ENGINE_SAMPLE_ANCHORS[layer.sample]);
+    const rawRate = (rpm / anchor) * bias;
+    const weight = rateWeight(rawRate);
+    if (weight <= 0) return [];
+    return [{ layer, rate: clamp(rawRate, 0.2, 2.6), weight }];
   });
   if (layers.length === 0) return [];
 
-  const sorted = layers
-    .slice()
-    .sort((a, b) => ENGINE_SAMPLE_ANCHORS[a.sample] - ENGINE_SAMPLE_ANCHORS[b.sample]);
-  const voice = (layer: EngineSampleLayer, gain: number): EngineSampleVoice => ({
-    sample: layer.sample,
+  const sorted = layers.sort(
+    (a, b) => ENGINE_SAMPLE_ANCHORS[a.layer.sample] - ENGINE_SAMPLE_ANCHORS[b.layer.sample],
+  );
+  const voice = (entry: (typeof sorted)[number], gain: number): EngineSampleVoice => ({
+    sample: entry.layer.sample,
     gain,
     // La borne basse laisse le kart jouer son ralenti à sa vraie hauteur ; la
     // borne haute empêche une prise de hurler si le régime dépasse sa banque.
-    rate: clamp((rpm / Math.max(1, ENGINE_SAMPLE_ANCHORS[layer.sample])) * bias, 0.2, 2.6),
+    rate: entry.rate,
   });
 
-  if (sorted.length === 1) return [voice(sorted[0], 1)];
+  if (sorted.length === 1) return [voice(sorted[0], sorted[0].weight)];
 
   const first = sorted[0];
   const last = sorted[sorted.length - 1];
-  if (rpm <= ENGINE_SAMPLE_ANCHORS[first.sample]) return [voice(first, 1)];
-  if (rpm >= ENGINE_SAMPLE_ANCHORS[last.sample]) return [voice(last, 1)];
+  if (rpm <= ENGINE_SAMPLE_ANCHORS[first.layer.sample]) {
+    return [voice(first, first.weight)];
+  }
+  if (rpm >= ENGINE_SAMPLE_ANCHORS[last.layer.sample]) {
+    return [voice(last, last.weight)];
+  }
 
   let index = 0;
   while (
     index < sorted.length - 1 &&
-    ENGINE_SAMPLE_ANCHORS[sorted[index + 1].sample] <= rpm
+    ENGINE_SAMPLE_ANCHORS[sorted[index + 1].layer.sample] <= rpm
   ) {
     index++;
   }
   const lower = sorted[index];
   const upper = sorted[index + 1];
-  const lowAnchor = ENGINE_SAMPLE_ANCHORS[lower.sample];
-  const highAnchor = ENGINE_SAMPLE_ANCHORS[upper.sample];
+  const lowAnchor = ENGINE_SAMPLE_ANCHORS[lower.layer.sample];
+  const highAnchor = ENGINE_SAMPLE_ANCHORS[upper.layer.sample];
   // Fondu sur l'échelle logarithmique : un palier de 2 000 à 3 000 tr/min ne
   // pèse pas comme un palier de 7 000 à 8 000.
   const t = clamp(
@@ -333,8 +423,8 @@ export function engineSampleMix(
     1,
   );
   const smooth = t * t * (3 - 2 * t);
-  const lowTrim = lower.trim ?? 1;
-  const highTrim = upper.trim ?? 1;
+  const lowTrim = (lower.layer.trim ?? 1) * lower.weight;
+  const highTrim = (upper.layer.trim ?? 1) * upper.weight;
   let lowGain = Math.cos((smooth * Math.PI) / 2) * lowTrim;
   let highGain = Math.sin((smooth * Math.PI) / 2) * highTrim;
   // Puissance constante : deux prises non corrélées qui se croisent gardent le

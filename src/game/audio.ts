@@ -16,6 +16,7 @@ import { fillSeamlessNoise } from './audioDsp.ts';
 import {
   ENGINE_SAMPLE_ANCHORS,
   ENGINE_SAMPLE_FILES,
+  ENGINE_SAMPLE_LOUDNESS_TRIMS,
   engineSampleMix,
   type EngineSampleId,
   type EngineSampleProfile,
@@ -83,15 +84,43 @@ const DEER_SAMPLES = {
 
 type NoiseKind = 'lowpass' | 'bandpass' | 'highpass';
 
-/** Niveau efficace d'une prise, pour que toutes arrivent au même volume. */
+/**
+ * Niveau efficace de la partie audible d'une prise. Le passe-haut à 30 Hz
+ * enlève le sous-grave que la lecture coupe de toute façon : sans lui, une
+ * boucle de ralenti très chargée en grave avait un RMS élevé, était donc
+ * normalisée trop bas, et arrivait 8 dB sous la prise de régime. Le filtre
+ * est un biquad Butterworth, identique à celui du bus d'écoute.
+ */
 function bufferRms(buffer: AudioBuffer): number {
+  const sr = buffer.sampleRate;
+  const w0 = (2 * Math.PI * 30) / sr;
+  const cos = Math.cos(w0);
+  const alpha = Math.sin(w0) / (2 * Math.SQRT1_2);
+  const a0 = 1 + alpha;
+  const b0 = (1 + cos) / 2 / a0;
+  const b1 = -(1 + cos) / a0;
+  const b2 = b0;
+  const a1 = (-2 * cos) / a0;
+  const a2 = (1 - alpha) / a0;
   let sum = 0;
   let count = 0;
   for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
     const data = buffer.getChannelData(channel);
-    for (let i = 0; i < data.length; i += 4) {
-      sum += data[i] * data[i];
-      count++;
+    let x1 = 0;
+    let x2 = 0;
+    let y1 = 0;
+    let y2 = 0;
+    for (let i = 0; i < data.length; i++) {
+      const x0 = data[i];
+      const y0 = b0 * x0 + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+      x2 = x1;
+      x1 = x0;
+      y2 = y1;
+      y1 = y0;
+      if (i % 4 === 0) {
+        sum += y0 * y0;
+        count++;
+      }
     }
   }
   return Math.sqrt(sum / Math.max(1, count));
@@ -669,7 +698,8 @@ export class CarAudio {
     source.connect(gain);
     gain.connect(filter);
     const rms = bufferRms(buffer);
-    const norm = Math.min(3, Math.max(0.25, 0.075 / Math.max(0.0001, rms)));
+    const trim = ENGINE_SAMPLE_LOUDNESS_TRIMS[id] ?? 1;
+    const norm = Math.min(3, Math.max(0.25, 0.075 / Math.max(0.0001, rms))) * trim;
     // La vitesse est déjà celle du ralenti : sinon les premières millisecondes
     // jouent à la hauteur de la prise et les phases se décalent entre couches.
     // Elle n'est pas bornée : la source est muette, mais sa phase doit déjà
