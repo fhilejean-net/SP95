@@ -1,5 +1,10 @@
 import { defineConfig } from 'vite';
 
+// Le serveur de developpement tourne derriere un proxy : le nom d'hote change a
+// chaque session de preview. Sans cette liste, Vite repond « Blocked request ».
+// Un point en tete autorise tous les sous-domaines.
+const allowedHosts = ['.agent37.app', '.freebuff.site', 'localhost'];
+
 // GitHub Pages serves project sites under /<repo>/, while local dev and
 // previews run at the root. The deploy workflow sets GITHUB_PAGES=true.
 export default defineConfig({
@@ -8,10 +13,12 @@ export default defineConfig({
     host: '0.0.0.0',
     port: 3000,
     strictPort: true,
+    allowedHosts,
   },
   preview: {
     host: '0.0.0.0',
     port: 3000,
+    allowedHosts,
   },
   build: {
     target: 'es2022',

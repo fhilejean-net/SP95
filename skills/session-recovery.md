@@ -57,12 +57,17 @@ LD_LIBRARY_PATH=/tmp/sysroot/usr/lib/x86_64-linux-gnu:/tmp/sysroot/lib/x86_64-li
   node scripts/smoke.mjs
 ```
 
-Dev server (the preview host must be allowed explicitly, or Vite answers 403):
+Dev server (`vite.config.ts` already allows the preview host families, so no environment
+variable is needed):
 
 ```bash
-nohup env __VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS=<preview-host> npm run dev > dev-server.log 2>&1 &
+nohup npm run dev > dev-server.log 2>&1 &
 sleep 8 && ss -ltnp | grep 3000
 ```
+
+If Vite answers 403 to the preview host, add its domain to `server.allowedHosts` in
+`vite.config.ts` instead of passing `__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS`: that variable
+takes one host only, and the preview hostname changes at every session.
 
 Then call `cloud_show_dev_server` with the listening port so the Browser panel reconnects.
 A preview that was shown before the restart is gone: re-show it, do not tell the user it is fine.
