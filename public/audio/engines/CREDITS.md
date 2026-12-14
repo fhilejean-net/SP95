@@ -12,6 +12,14 @@ banque commencent sur la même phase du fondamental. Sa hauteur réelle est
 mesurée : le jeu s'en sert d'ancrage pour la lire au régime demandé, sans la
 transposer. Les fichiers sont réencodés en Ogg Vorbis mono 44,1 kHz.
 
+Cinq prises contenaient un silence de 15 à 90 ms : le moteur se coupait une
+fois par boucle, et l'oreille retenait la boucle. `scripts/repair-engine-loops.py`
+comble ces trous avec un passage du même enregistrement, décalé d'un nombre
+entier de cycles d'allumage pour garder la phase, puis fondu sur 12 ms. Deux
+prises trop courtes ont été écartées — la RX-7 à 6 000 tr/min (0,14 s) et la
+Civic à 800 tr/min (0,16 s) : un motif de 6 à 7 Hz s'entend comme une boucle,
+pas comme un moteur. Leurs voisines prennent le relais à vitesse adaptée.
+
 Le niveau de chaque prise est égalisé sur sa **sonie mesurée** (LUFS, BS.1770)
 après le passe-haut à 30 Hz de la lecture, pas sur son seul RMS : le ralenti
 moto, très chargé en sous-grave, paraissait sinon 8 dB plus faible que la prise

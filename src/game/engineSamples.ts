@@ -33,8 +33,13 @@ export const ENGINE_BANKS = {
   flat6: { pulses: 3, rpms: [2000, 3000, 4000, 5000, 6000, 7000, 8000] },
   v8: { pulses: 4, rpms: [900, 2000, 3000, 4000, 5000, 6000] },
   i6: { pulses: 3, rpms: [850, 2000, 3000, 4000, 5000, 6000, 7000] },
-  rotary: { pulses: 2, rpms: [2000, 3000, 4000, 5000, 6000, 7000, 8000] },
-  i4civic: { pulses: 2, rpms: [800, 2000, 3000, 4000, 5000, 6000] },
+  // Deux prises très courtes ont été retirées : la RX-7 à 6 000 (0,14 s, soit
+  // un motif de 7 Hz) et la Civic à 800 (0,16 s, 6 Hz). Un motif aussi court
+  // s'entend comme une boucle, pas comme un moteur ; leurs voisines les
+  // remplacent, jouées plus vite ou plus lentement, et deux prises voisines
+  // n'ont pas la même durée de boucle.
+  rotary: { pulses: 2, rpms: [2000, 3000, 4000, 5000, 7000, 8000] },
+  i4civic: { pulses: 2, rpms: [2000, 3000, 4000, 5000, 6000] },
   i4na: { pulses: 2, rpms: [2000, 3000, 4000, 5000, 6000, 7000, 8000] },
 } as const;
 
@@ -119,12 +124,10 @@ const MEASURED_BANK_RPM: Readonly<Record<EngineBankId, Readonly<Record<number, n
     3000: 3048.3,
     4000: 4070.3,
     5000: 5063.2,
-    6000: 5974.2,
     7000: 6892.7,
     8000: 7965.2,
   },
   i4civic: {
-    800: 753.2,
     2000: 2042.7,
     3000: 2951.1,
     4000: 3971.9,
@@ -204,8 +207,8 @@ export const ENGINE_SAMPLE_LOUDNESS_TRIMS: Readonly<Record<EngineSampleId, numbe
   flat6_8000: 0.925,
   v8_900: 1.231,
   v8_2000: 1.073,
-  v8_3000: 1.002,
-  v8_4000: 0.985,
+  v8_3000: 1.031,
+  v8_4000: 0.974,
   v8_5000: 1.026,
   v8_6000: 1.197,
   i6_850: 1.009,
@@ -219,10 +222,8 @@ export const ENGINE_SAMPLE_LOUDNESS_TRIMS: Readonly<Record<EngineSampleId, numbe
   rotary_3000: 0.926,
   rotary_4000: 1.002,
   rotary_5000: 1.018,
-  rotary_6000: 1.019,
   rotary_7000: 0.974,
   rotary_8000: 0.963,
-  i4civic_800: 1.193,
   i4civic_2000: 1.229,
   i4civic_3000: 1.155,
   i4civic_4000: 1.033,

@@ -158,6 +158,8 @@ export class CarAudio {
   private sampleFade = 0;
   /** 0..1 : présence des prises, pour baisser la synthèse sans baisser le son. */
   private synthFade = 0;
+  /** Temps de la respiration lente des prises, en secondes. */
+  private breath = 0;
   private toneEdgeGain: GainNode | null = null;
   private driveGain: GainNode | null = null;
   private makeupGain: GainNode | null = null;
@@ -910,7 +912,14 @@ export class CarAudio {
       limiterCut;
     const sampleTarget = Math.min(1, sampleLoad) * sampleLevel;
     this.sampleFade += (sampleTarget - this.sampleFade) * Math.min(1, dt * 4);
-    if (this.sampleBus) this.sampleBus.gain.setTargetAtTime(this.sampleFade, now, 0.06);
+    // Respiration lente : deux sinusoïdes de périodes non multiples, ±0,3 dB.
+    // Un régime stable ne rejoue donc jamais exactement le même niveau, et la
+    // boucle s'entend beaucoup moins — c'est le souffle irrégulier d'un vrai
+    // moteur, pas un volume qui bouge.
+    this.breath += dt;
+    const breath =
+      1 + 0.04 * Math.sin(this.breath * 0.83) + 0.02 * Math.sin(this.breath * 1.97 + 1.3);
+    if (this.sampleBus) this.sampleBus.gain.setTargetAtTime(this.sampleFade * breath, now, 0.06);
     if (this.sampleFilter) {
       // La base du filtre vient de la voix du moteur : un flat-6 reste plus
       // clair qu'un V8, même quand les deux jouent une boucle proche.
@@ -919,10 +928,13 @@ export class CarAudio {
       // qui distingue une accélération d'un lever de pied, plus encore que le
       // volume.
       const sampleCutoff =
-        base +
-        throttle * 4800 +
-        rpmFactor * (2200 + throttle * 4200) +
-        tune.engineLevel * 260;
+        (base +
+          throttle * 4800 +
+          rpmFactor * (2200 + throttle * 4200) +
+          tune.engineLevel * 260) *
+        // Le timbre respire lui aussi : le haut du spectre se promène de
+        // quelques pour cent, sur une période qui n'est pas celle des boucles.
+        (1 + 0.05 * Math.sin(this.breath * 0.61 + 0.7));
       this.sampleFilter.frequency.setTargetAtTime(
         Math.min(16000, Math.max(700, sampleCutoff)),
         now,

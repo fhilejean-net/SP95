@@ -218,7 +218,7 @@ test('la banque de chaque voiture suit son nombre d’allumages', () => {
   }
 });
 
-test('les cinquante-et-une prises moteur sont livrées avec le jeu', () => {
+test('les prises moteur sont livrées avec le jeu', () => {
   const entries = Object.entries(ENGINE_SAMPLE_FILES);
   const expected =
     Object.values(ENGINE_BANKS).reduce((total, bank) => total + bank.rpms.length, 0) + 3;
