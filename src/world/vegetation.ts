@@ -191,7 +191,8 @@ function instance(
  * par distance et plafonnées — voir `pickVisibleGrass`.
  */
 interface GrassLayer {
-  mesh: THREE.InstancedMesh;
+  /** Une touffe est plusieurs maillages (feuilles, tiges) : ils partagent le tri. */
+  meshes: THREE.InstancedMesh[];
   placements: Placement[];
   spots: { x: number; z: number }[];
 }
@@ -206,12 +207,19 @@ const grassYaw = new THREE.Vector3(0, 1, 0);
 const grassPick: number[] = [];
 /** Rayon de dessin de l'herbe, en mètres. */
 export const GRASS_SIGHT = 58;
-/** Nombre maximal de touffes dessinées à la fois (une touffe ≈ 5 400 triangles). */
-export const GRASS_MAX = 320;
+/**
+ * Touffes dessinées par variété, et non par maillage : une variété compte deux
+ * ou trois maillages, et le plafond vaut pour la touffe entière. Deux variétés
+ * font donc 320 touffes au plus (une touffe ≈ 5 400 triangles).
+ */
+export const GRASS_MAX = 160;
+/** Distance où la touffe commence à rétrécir, pour ne pas surgir d'un coup. */
+const GRASS_FADE = 12;
 
 function plantGrass(scene: THREE.Scene, variant: Variant, placements: Placement[], name: string): void {
   if (placements.length === 0) return;
   const spots = placements.map((p) => ({ x: p.x, z: p.z }));
+  const meshes: THREE.InstancedMesh[] = [];
   for (const part of variant.parts) {
     const mesh = new THREE.InstancedMesh(part.geometry, part.material, placements.length);
     mesh.name = name;
@@ -221,11 +229,13 @@ function plantGrass(scene: THREE.Scene, variant: Variant, placements: Placement[
     // image porterait encore les treize millions de triangles.
     mesh.count = 0;
     // La sphère de la couche couvre toutes les touffes, y compris celles qui ne
-    // sont pas dessinées : le tri par distance remplace le tri par caméra.
+    // sont pas dessinées : le tri par distance remplace le tri par caméra, et
+    // une couche coupée ne doit pas être rappelée par le frustum.
     mesh.frustumCulled = false;
     scene.add(mesh);
-    grassLayers.push({ mesh, placements, spots });
+    meshes.push(mesh);
   }
+  grassLayers.push({ meshes, placements, spots });
 }
 
 /** Garde seulement l'herbe proche de la voiture. Appelé quelques fois par seconde. */
@@ -235,28 +245,36 @@ export function updateGrassLod(x: number, z: number): void {
     const take = pickVisibleGrass(layer.spots, x, z, GRASS_SIGHT, GRASS_MAX, grassPick);
     for (let i = 0; i < take; i++) {
       const p = layer.placements[grassPick[i]];
+      // Rétrécissement au bord du rayon : une touffe apparaît en grain de
+      // quelques pixels, puis grandit à l'approche, au lieu de surgir entière.
+      const distance = Math.hypot(p.x - x, p.z - z);
+      const fade = Math.min(1, Math.max(0, (GRASS_SIGHT - distance) / GRASS_FADE));
       grassPosition.set(p.x, p.y, p.z);
       grassQuaternion.setFromAxisAngle(grassYaw, p.yaw);
-      grassScale.setScalar(p.scale);
+      grassScale.setScalar(p.scale * (0.2 + 0.8 * fade));
       grassMatrix.compose(grassPosition, grassQuaternion, grassScale);
-      layer.mesh.setMatrixAt(i, grassMatrix);
+      for (const mesh of layer.meshes) mesh.setMatrixAt(i, grassMatrix);
     }
-    layer.mesh.count = take;
-    layer.mesh.visible = take > 0;
-    layer.mesh.instanceMatrix.needsUpdate = true;
+    for (const mesh of layer.meshes) {
+      mesh.count = take;
+      mesh.visible = take > 0;
+      mesh.instanceMatrix.needsUpdate = true;
+    }
   }
 }
 
 /** Coupe (`true`) ou rend (`false`) toute l'herbe, dernier recours du gouverneur. */
 export function setGrassHidden(hidden: boolean): void {
   grassHidden = hidden;
-  for (const layer of grassLayers) layer.mesh.visible = !hidden && layer.mesh.count > 0;
+  for (const layer of grassLayers) {
+    for (const mesh of layer.meshes) mesh.visible = !hidden && mesh.count > 0;
+  }
 }
 
 /** Touffes réellement dessinées, pour le diagnostic. */
 export function grassDrawn(): number {
   if (grassHidden) return 0;
-  return grassLayers.reduce((sum, layer) => sum + layer.mesh.count, 0);
+  return grassLayers.reduce((sum, layer) => sum + (layer.meshes[0]?.count ?? 0), 0);
 }
 
 /**

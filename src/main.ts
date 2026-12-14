@@ -3297,8 +3297,8 @@ async function boot() {
     }
     updateVisuals(dt);
     if (mode === 'menu' || replay || rewind) mollendruz?.updateTerrain(carPosition.x, carPosition.z);
-    // L'herbe ne se trie que quand la voiture a bougé : le tri coûte moins d'une
-    // milliseconde et remplace treize millions de triangles par ce qui se voit.
+    // L'herbe ne se trie que quand la voiture a bougé : le tri remplace treize
+    // millions de triangles par les touffes qui se voient vraiment.
     grassClock += dt;
     if (grassClock >= 0.3 || Math.abs(carPosition.x - grassX) + Math.abs(carPosition.z - grassZ) > 4) {
       grassClock = 0;
