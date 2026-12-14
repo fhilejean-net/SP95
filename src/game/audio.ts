@@ -869,8 +869,15 @@ export class CarAudio {
     // mélange est normalisé sur celles qui sont déjà là, quitte à n'en jouer
     // qu'une. Si aucune ne couvre ce régime, la synthèse reprend la main.
     const loadedSamples = new Set(this.sampleSources.keys());
+    // Le fondu entre les deux prises glisse lentement (±0,22) : à régime
+    // constant, ce sont deux enregistrements qui se relaient, pas un seul qui
+    // répète. Deux boucles de longueurs différentes ne se retrouvent jamais
+    // ensemble au même moment.
+    this.breath += dt;
+    const drift =
+      0.62 * Math.sin(this.breath * 0.44 + 0.9) + 0.38 * Math.sin(this.breath * 0.79 + 2.1);
     const sampleVoices = tune.samples
-      ? engineSampleMix(tune.samples, rpm, loadedSamples)
+      ? engineSampleMix(tune.samples, rpm, loadedSamples, drift)
       : [];
     // Toutes les prises du profil suivent le régime, même celles qui sont
     // muettes à cet instant. C'est ce qui garde leur phase : une prise qui
@@ -916,7 +923,6 @@ export class CarAudio {
     // Un régime stable ne rejoue donc jamais exactement le même niveau, et la
     // boucle s'entend beaucoup moins — c'est le souffle irrégulier d'un vrai
     // moteur, pas un volume qui bouge.
-    this.breath += dt;
     const breath =
       1 + 0.04 * Math.sin(this.breath * 0.83) + 0.02 * Math.sin(this.breath * 1.97 + 1.3);
     if (this.sampleBus) this.sampleBus.gain.setTargetAtTime(this.sampleFade * breath, now, 0.06);

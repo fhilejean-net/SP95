@@ -33,13 +33,12 @@ export const ENGINE_BANKS = {
   flat6: { pulses: 3, rpms: [2000, 3000, 4000, 5000, 6000, 7000, 8000] },
   v8: { pulses: 4, rpms: [900, 2000, 3000, 4000, 5000, 6000] },
   i6: { pulses: 3, rpms: [850, 2000, 3000, 4000, 5000, 6000, 7000] },
-  // Deux prises très courtes ont été retirées : la RX-7 à 6 000 (0,14 s, soit
-  // un motif de 7 Hz) et la Civic à 800 (0,16 s, 6 Hz). Un motif aussi court
-  // s'entend comme une boucle, pas comme un moteur ; leurs voisines les
-  // remplacent, jouées plus vite ou plus lentement, et deux prises voisines
-  // n'ont pas la même durée de boucle.
+  // La prise de RX-7 à 6 000 tournait sur 0,14 s, soit un motif de 7 Hz : un
+  // motif aussi court s'entend comme une boucle, pas comme un moteur. Elle est
+  // écartée ; à 6 000 tr/min, les prises de 5 000 et 7 000 se recouvrent, et
+  // deux prises voisines n'ont pas la même durée de boucle.
   rotary: { pulses: 2, rpms: [2000, 3000, 4000, 5000, 7000, 8000] },
-  i4civic: { pulses: 2, rpms: [2000, 3000, 4000, 5000, 6000] },
+  i4civic: { pulses: 2, rpms: [800, 2000, 3000, 4000, 5000, 6000] },
   i4na: { pulses: 2, rpms: [2000, 3000, 4000, 5000, 6000, 7000, 8000] },
 } as const;
 
@@ -128,6 +127,7 @@ const MEASURED_BANK_RPM: Readonly<Record<EngineBankId, Readonly<Record<number, n
     8000: 7965.2,
   },
   i4civic: {
+    800: 753.2,
     2000: 2042.7,
     3000: 2951.1,
     4000: 3971.9,
@@ -190,55 +190,56 @@ export const ENGINE_SAMPLE_PULSES: Readonly<Record<EngineSampleId, number>> = pu
  * puissance constante.
  */
 export const ENGINE_SAMPLE_LOUDNESS_TRIMS: Readonly<Record<EngineSampleId, number>> = {
-  v12_950: 1.042,
-  v12_2000: 0.954,
-  v12_3000: 0.882,
-  v12_4000: 0.931,
-  v12_5000: 0.764,
-  v12_6000: 0.885,
-  v12_7000: 0.935,
-  v12_8000: 0.885,
-  flat6_2000: 0.833,
-  flat6_3000: 0.894,
-  flat6_4000: 1.061,
-  flat6_5000: 0.963,
-  flat6_6000: 1.009,
-  flat6_7000: 1.038,
-  flat6_8000: 0.925,
-  v8_900: 1.231,
-  v8_2000: 1.073,
-  v8_3000: 1.031,
-  v8_4000: 0.974,
-  v8_5000: 1.026,
-  v8_6000: 1.197,
-  i6_850: 1.009,
-  i6_2000: 1.018,
-  i6_3000: 0.981,
-  i6_4000: 1.011,
-  i6_5000: 0.941,
-  i6_6000: 0.998,
-  i6_7000: 0.987,
-  rotary_2000: 0.896,
-  rotary_3000: 0.926,
-  rotary_4000: 1.002,
-  rotary_5000: 1.018,
-  rotary_7000: 0.974,
-  rotary_8000: 0.963,
-  i4civic_2000: 1.229,
-  i4civic_3000: 1.155,
-  i4civic_4000: 1.033,
-  i4civic_5000: 1.131,
-  i4civic_6000: 1.051,
-  i4na_2000: 1.047,
-  i4na_3000: 1.112,
-  i4na_4000: 1.007,
-  i4na_5000: 0.908,
-  i4na_6000: 0.909,
-  i4na_7000: 0.998,
-  i4na_8000: 0.98,
-  kart: 1.052,
-  bikeIdle: 1.274,
-  bikeRev: 0.997,
+  v12_950: 1.044,
+  v12_2000: 0.956,
+  v12_3000: 0.884,
+  v12_4000: 0.933,
+  v12_5000: 0.765,
+  v12_6000: 0.887,
+  v12_7000: 0.937,
+  v12_8000: 0.886,
+  flat6_2000: 0.834,
+  flat6_3000: 0.895,
+  flat6_4000: 1.063,
+  flat6_5000: 0.965,
+  flat6_6000: 1.01,
+  flat6_7000: 1.04,
+  flat6_8000: 0.926,
+  v8_900: 1.23,
+  v8_2000: 1.075,
+  v8_3000: 1.033,
+  v8_4000: 0.976,
+  v8_5000: 1.028,
+  v8_6000: 1.199,
+  i6_850: 1.011,
+  i6_2000: 1.02,
+  i6_3000: 0.988,
+  i6_4000: 1.013,
+  i6_5000: 0.943,
+  i6_6000: 1,
+  i6_7000: 0.989,
+  rotary_2000: 0.898,
+  rotary_3000: 0.928,
+  rotary_4000: 1.004,
+  rotary_5000: 1.02,
+  rotary_7000: 0.976,
+  rotary_8000: 0.965,
+  i4civic_800: 1.196,
+  i4civic_2000: 1.231,
+  i4civic_3000: 1.157,
+  i4civic_4000: 1.035,
+  i4civic_5000: 1.133,
+  i4civic_6000: 1.053,
+  i4na_2000: 1.049,
+  i4na_3000: 1.114,
+  i4na_4000: 1.009,
+  i4na_5000: 0.91,
+  i4na_6000: 0.911,
+  i4na_7000: 1,
+  i4na_8000: 0.981,
+  kart: 1.054,
+  bikeIdle: 1.276,
+  bikeRev: 0.999,
 };
 
 export interface EngineSampleLayer {
@@ -340,6 +341,9 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
+/** Amplitude du glissement du fondu, en fraction de l'intervalle des prises. */
+const DRIFT_SPAN = 0.22;
+
 /**
  * Poids d'une prise selon sa vitesse de lecture. Il vaut 1 dans la plage
  * utile et s'éteint sur les 0,05 ou 0,2 derniers points de vitesse, pour que
@@ -367,6 +371,8 @@ export function engineSampleMix(
   profile: EngineSampleProfile,
   rpm: number,
   available?: ReadonlySet<EngineSampleId>,
+  /** Décalage lento du fondu, -1..1 (voir `DRIFT_SPAN`). */
+  drift = 0,
 ): EngineSampleVoice[] {
   const bias = profile.rateBias ?? 1;
   // Une prise trop loin du régime ne doit pas être étirée jusqu'à mentir :
@@ -423,7 +429,11 @@ export function engineSampleMix(
     0,
     1,
   );
-  const smooth = t * t * (3 - 2 * t);
+  // Le fondu glisse lentement autour du régime : à régime constant, la part
+  // des deux prises monte et descend. Deux enregistrements n'ont pas la même
+  // durée de boucle, donc le mélange ne se répète pas au rythme d'une seule.
+  const shifted = clamp(t + clamp(drift, -1, 1) * DRIFT_SPAN, 0, 1);
+  const smooth = shifted * shifted * (3 - 2 * shifted);
   const lowTrim = (lower.layer.trim ?? 1) * lower.weight;
   const highTrim = (upper.layer.trim ?? 1) * upper.weight;
   let lowGain = Math.cos((smooth * Math.PI) / 2) * lowTrim;

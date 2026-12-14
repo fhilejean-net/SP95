@@ -413,3 +413,22 @@ test('le trois cylindres tourne la banque quatre au bon rythme', () => {
   assert.ok(mix.length >= 1);
   assert.ok(mix.every((voice) => voice.rate < 1), 'la banque est ralentie, pas accélérée');
 });
+
+test('à régime constant, le fondu glisse lentement entre les deux prises', () => {
+  const profile = ENGINE_SAMPLE_PROFILES.aventador;
+  const mid = Math.sqrt(ENGINE_SAMPLE_ANCHORS.v12_2000 * ENGINE_SAMPLE_ANCHORS.v12_3000);
+  const gain = (mix: EngineSampleVoice[], sample: EngineSampleId): number =>
+    mix.find((voice) => voice.sample === sample)?.gain ?? 0;
+  const still = engineSampleMix(profile, mid);
+  const up = engineSampleMix(profile, mid, undefined, 1);
+  const down = engineSampleMix(profile, mid, undefined, -1);
+  assert.equal(still.length, 2, 'deux prises doivent se recouvrir à ce régime');
+  assert.ok(gain(up, 'v12_3000') > gain(still, 'v12_3000') + 0.05, 'la prise haute doit monter');
+  assert.ok(gain(down, 'v12_3000') < gain(still, 'v12_3000') - 0.05, 'la prise haute doit baisser');
+  for (const mix of [up, down]) {
+    const power = mix.reduce((sum, voice) => sum + voice.gain * voice.gain, 0);
+    assert.ok(Math.abs(power - 1) < 1e-6, `la puissance doit rester à 1 (${power})`);
+  }
+  // Sans décalage, rien ne bouge : les réglages existants gardent leur fondu.
+  assert.deepEqual(engineSampleMix(profile, mid, undefined, 0), still);
+});

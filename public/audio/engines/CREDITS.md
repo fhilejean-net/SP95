@@ -15,10 +15,13 @@ transposer. Les fichiers sont réencodés en Ogg Vorbis mono 44,1 kHz.
 Cinq prises contenaient un silence de 15 à 90 ms : le moteur se coupait une
 fois par boucle, et l'oreille retenait la boucle. `scripts/repair-engine-loops.py`
 comble ces trous avec un passage du même enregistrement, décalé d'un nombre
-entier de cycles d'allumage pour garder la phase, puis fondu sur 12 ms. Deux
-prises trop courtes ont été écartées — la RX-7 à 6 000 tr/min (0,14 s) et la
-Civic à 800 tr/min (0,16 s) : un motif de 6 à 7 Hz s'entend comme une boucle,
-pas comme un moteur. Leurs voisines prennent le relais à vitesse adaptée.
+entier de cycles d'allumage pour garder la phase, puis fondu sur 12 ms.
+
+Une prise trop courte a été écartée : la RX-7 à 6 000 tr/min (0,14 s, un motif
+de 7 Hz qui s'entend comme une boucle). À ce régime, les prises de 5 000 et
+7 000 se recouvrent et n'ont pas la même durée de boucle. Le ralenti de la Civic
+(0,16 s) est gardé, faute de prise plus proche : c'est le fondu lent du moteur,
+côté code, qui l'empêche de tomber toujours au même moment.
 
 Le niveau de chaque prise est égalisé sur sa **sonie mesurée** (LUFS, BS.1770)
 après le passe-haut à 30 Hz de la lecture, pas sur son seul RMS : le ralenti
