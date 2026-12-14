@@ -55,7 +55,14 @@ import { isMenuOnly, MAP_ID, MAPS, mapUrl, MENU_ROUTES, type MapId } from './gam
 import { BUILDINGS, prefetchBuildingKit } from './world/buildings.ts';
 import { buildStreetKit, type StreetKitSummary } from './world/streetkit.ts';
 import { buildPuddles, type PuddleField } from './world/puddles.ts';
-import { buildVegetation, prefetchVegetation, type VegetationSummary } from './world/vegetation.ts';
+import {
+  buildVegetation,
+  grassDrawn,
+  prefetchVegetation,
+  setGrassHidden,
+  updateGrassLod,
+  type VegetationSummary,
+} from './world/vegetation.ts';
 import { createEnvironmentMaterials } from './render/materials.ts';
 import { createSky, NIGHT_PRESET, pickSkyPreset } from './render/sky.ts';
 import { createCar, updateCarVisual, type CarVisual } from './render/car.ts';
@@ -1187,12 +1194,7 @@ async function boot() {
         // cinq pour tout le reste. Couper les ombres ne suffit donc pas aux
         // petites cartes graphiques : on masque l'herbe, et la piste redevient
         // jouable. Les arbres, eux, portent le paysage et restent.
-        (cut) => {
-          scene.traverse((object) => {
-            const mesh = object as THREE.InstancedMesh;
-            if (mesh.isInstancedMesh && mesh.name.startsWith('grass-')) mesh.visible = !cut;
-          });
-        },
+        (cut) => setGrassHidden(cut),
       );
 
   let mode: GameMode = 'menu';
@@ -1246,6 +1248,10 @@ async function boot() {
   /** Inspection camera, set from the debug hook: no effect unless used. */
   let freeCamera: { pos: THREE.Vector3; target: THREE.Vector3 } | null = null;
   let lastFrame = performance.now();
+  /** Suivi de l'herbe proche : position du dernier tri et temps écoulé. */
+  let grassClock = 1;
+  let grassX = 0;
+  let grassZ = 0;
   let fpsFrames = 0;
   let fpsTime = 0;
   let fps = 0;
@@ -3291,6 +3297,15 @@ async function boot() {
     }
     updateVisuals(dt);
     if (mode === 'menu' || replay || rewind) mollendruz?.updateTerrain(carPosition.x, carPosition.z);
+    // L'herbe ne se trie que quand la voiture a bougé : le tri coûte moins d'une
+    // milliseconde et remplace treize millions de triangles par ce qui se voit.
+    grassClock += dt;
+    if (grassClock >= 0.3 || Math.abs(carPosition.x - grassX) + Math.abs(carPosition.z - grassZ) > 4) {
+      grassClock = 0;
+      grassX = carPosition.x;
+      grassZ = carPosition.z;
+      updateGrassLod(grassX, grassZ);
+    }
     updateDeer(dt);
     render();
     if (colDebug && mollendruz && (colDebugClock += dt) >= 0.25) {
@@ -3506,6 +3521,7 @@ async function boot() {
         drawCalls: renderer.info.render.calls,
         triangles: renderer.info.render.triangles,
         quality: governor ? governor.level : null,
+        grass: grassDrawn(),
         driftPending: drift.pending,
         shadow: shadowProbe(),
         // Permet au script de contrôle de comparer un frame avec et sans passe

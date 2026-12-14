@@ -19,6 +19,7 @@ import {
 } from './layout.ts';
 import { GROUP_WORLD } from '../physics/vehicle.ts';
 import { loadGlb, prefetchGlb } from '../render/glbCache.ts';
+import { pickVisibleGrass } from '../render/grassLod.ts';
 
 /**
  * Trees and grass from the two models the art folder ships.
@@ -178,6 +179,84 @@ function instance(
     mesh.computeBoundingSphere();
     scene.add(mesh);
   }
+}
+
+/**
+ * L'herbe est dessinée autour de la voiture, pas partout.
+ *
+ * Toutes les touffes à la fois font treize millions de triangles par image :
+ * une carte graphique d'ordinateur portable se fige, la page ne répond même
+ * plus. Une touffe fait un mètre de haut ; à soixante mètres elle tient en
+ * quelques pixels. Chaque image ne garde donc que les touffes proches, triées
+ * par distance et plafonnées — voir `pickVisibleGrass`.
+ */
+interface GrassLayer {
+  mesh: THREE.InstancedMesh;
+  placements: Placement[];
+  spots: { x: number; z: number }[];
+}
+
+const grassLayers: GrassLayer[] = [];
+let grassHidden = false;
+const grassMatrix = new THREE.Matrix4();
+const grassPosition = new THREE.Vector3();
+const grassQuaternion = new THREE.Quaternion();
+const grassScale = new THREE.Vector3();
+const grassYaw = new THREE.Vector3(0, 1, 0);
+const grassPick: number[] = [];
+/** Rayon de dessin de l'herbe, en mètres. */
+export const GRASS_SIGHT = 58;
+/** Nombre maximal de touffes dessinées à la fois (une touffe ≈ 5 400 triangles). */
+export const GRASS_MAX = 320;
+
+function plantGrass(scene: THREE.Scene, variant: Variant, placements: Placement[], name: string): void {
+  if (placements.length === 0) return;
+  const spots = placements.map((p) => ({ x: p.x, z: p.z }));
+  for (const part of variant.parts) {
+    const mesh = new THREE.InstancedMesh(part.geometry, part.material, placements.length);
+    mesh.name = name;
+    mesh.castShadow = false;
+    mesh.receiveShadow = true;
+    // Aucune touffe avant la première mesure de distance : sinon la première
+    // image porterait encore les treize millions de triangles.
+    mesh.count = 0;
+    // La sphère de la couche couvre toutes les touffes, y compris celles qui ne
+    // sont pas dessinées : le tri par distance remplace le tri par caméra.
+    mesh.frustumCulled = false;
+    scene.add(mesh);
+    grassLayers.push({ mesh, placements, spots });
+  }
+}
+
+/** Garde seulement l'herbe proche de la voiture. Appelé quelques fois par seconde. */
+export function updateGrassLod(x: number, z: number): void {
+  if (grassHidden) return;
+  for (const layer of grassLayers) {
+    const take = pickVisibleGrass(layer.spots, x, z, GRASS_SIGHT, GRASS_MAX, grassPick);
+    for (let i = 0; i < take; i++) {
+      const p = layer.placements[grassPick[i]];
+      grassPosition.set(p.x, p.y, p.z);
+      grassQuaternion.setFromAxisAngle(grassYaw, p.yaw);
+      grassScale.setScalar(p.scale);
+      grassMatrix.compose(grassPosition, grassQuaternion, grassScale);
+      layer.mesh.setMatrixAt(i, grassMatrix);
+    }
+    layer.mesh.count = take;
+    layer.mesh.visible = take > 0;
+    layer.mesh.instanceMatrix.needsUpdate = true;
+  }
+}
+
+/** Coupe (`true`) ou rend (`false`) toute l'herbe, dernier recours du gouverneur. */
+export function setGrassHidden(hidden: boolean): void {
+  grassHidden = hidden;
+  for (const layer of grassLayers) layer.mesh.visible = !hidden && layer.mesh.count > 0;
+}
+
+/** Touffes réellement dessinées, pour le diagnostic. */
+export function grassDrawn(): number {
+  if (grassHidden) return 0;
+  return grassLayers.reduce((sum, layer) => sum + layer.mesh.count, 0);
 }
 
 /**
@@ -613,8 +692,10 @@ export async function buildVegetation(
     placedGrass++;
   }
 
+  grassLayers.length = 0;
+  grassHidden = false;
   grassVariants.forEach((variant, i) => {
-    instance(scene, variant, grassPlacements[i], `grass-${i}`, false);
+    plantGrass(scene, variant, grassPlacements[i], `grass-${i}`);
   });
 
   return { trees: placedTrees, grass: placedGrass };
