@@ -57,13 +57,19 @@ LD_LIBRARY_PATH=/tmp/sysroot/usr/lib/x86_64-linux-gnu:/tmp/sysroot/lib/x86_64-li
   node scripts/smoke.mjs
 ```
 
-Dev server (`vite.config.ts` already allows the preview host families, so no environment
-variable is needed):
+Preview panel: serve the **built** app, not the dev server. The dev server transforms each
+TypeScript module on demand, and behind the preview proxy a slow transform comes back as a
+504 (`src/render/bike.ts` seen) that leaves the loading screen up: the panel then looks broken
+or crawls. The build loads in one request and runs at the real frame rate.
 
 ```bash
-nohup npm run dev > dev-server.log 2>&1 &
-sleep 8 && ss -ltnp | grep 3000
+npm run build
+nohup npm run preview > preview-server.log 2>&1 &
+sleep 4 && ss -ltnp | grep 3000
 ```
+
+`vite.config.ts` already allows the preview host families, so no environment variable is
+needed. Rebuild after every change the user should see in the panel.
 
 If Vite answers 403 to the preview host, add its domain to `server.allowedHosts` in
 `vite.config.ts` instead of passing `__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS`: that variable
