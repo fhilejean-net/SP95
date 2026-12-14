@@ -78,6 +78,20 @@ takes one host only, and the preview hostname changes at every session.
 Then call `cloud_show_dev_server` with the listening port so the Browser panel reconnects.
 A preview that was shown before the restart is gone: re-show it, do not tell the user it is fine.
 
+### 2b. Do not judge the frame rate in the preview browser
+
+The cloud browser that shows the panel has no usable graphics card: it reports
+`ANGLE (Intel, Intel(R) Iris(R) Xe Graphics ... Direct3D11)` but renders on the
+CPU. Measured in this VM with a bare WebGL page (one draw call, flat colour,
+1280×720, `readPixels` to force a sync): 100 000 triangles = 68 ms per frame,
+2.7 M = 838 ms. A game cannot reach 60 fps there.
+
+So a frozen or 1 fps preview does **not** prove the game is slow, and `1 fps` in
+the panel is not a bug to chase. Measure the scene cost instead
+(`__sp95.debug.triangles`, `drawCalls`), cut what is genuinely heavy, and give
+the player the build to run on their own machine — `main` is deployed to GitHub
+Pages.
+
 ### 3. Resume the plan
 
 - Rebuild the to-do list from the request: mark everything that is visible on disk as done.
