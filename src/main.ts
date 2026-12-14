@@ -1169,9 +1169,12 @@ async function boot() {
   })();
   const drift = new DriftScore();
   const stunt = new StuntScore();
-  const governor = lockedFx
-    ? null
-    : new QualityGovernor(
+  // Une cadence bridée dans l'URL (`?fps=15` pour les scripts) ressemble à une
+  // machine lente : le gouverneur ne doit pas confondre les deux.
+  const governor =
+    lockedFx || (FRAME_TARGET > 0 && FRAME_TARGET < 50)
+      ? null
+      : new QualityGovernor(
         renderer,
         renderer.getPixelRatio(),
         sky.sun,
@@ -1179,6 +1182,17 @@ async function boot() {
         // rendre en pleine résolution après que le gouverneur a baissé celle du
         // renderer.
         (ratio) => composer?.setPixelRatio(ratio),
+        // L'herbe est le premier poste de triangles de la carte : 2 400 touffes
+        // de 6 700 triangles font treize millions de triangles par image, contre
+        // cinq pour tout le reste. Couper les ombres ne suffit donc pas aux
+        // petites cartes graphiques : on masque l'herbe, et la piste redevient
+        // jouable. Les arbres, eux, portent le paysage et restent.
+        () => {
+          scene.traverse((object) => {
+            const mesh = object as THREE.InstancedMesh;
+            if (mesh.isInstancedMesh && mesh.name.startsWith('grass-')) mesh.visible = false;
+          });
+        },
       );
 
   let mode: GameMode = 'menu';
@@ -3193,7 +3207,11 @@ async function boot() {
       fpsTime = 0;
     }
 
-    governor?.update(dt);
+    // Le gouverneur mesure du temps réel : avec le pas de physique bridé à
+    // 50 ms, une machine à 1 image par seconde aurait mis quatre minutes à
+    // descendre ses paliers. Le plafond évite qu'un retour d'onglet compte
+    // comme une image lente unique.
+    governor?.update(Math.min(rawDt, 0.5));
     const controls = input.update(dt);
 
     if (input.consume('pause')) {
