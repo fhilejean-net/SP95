@@ -1187,10 +1187,10 @@ async function boot() {
         // cinq pour tout le reste. Couper les ombres ne suffit donc pas aux
         // petites cartes graphiques : on masque l'herbe, et la piste redevient
         // jouable. Les arbres, eux, portent le paysage et restent.
-        () => {
+        (cut) => {
           scene.traverse((object) => {
             const mesh = object as THREE.InstancedMesh;
-            if (mesh.isInstancedMesh && mesh.name.startsWith('grass-')) mesh.visible = false;
+            if (mesh.isInstancedMesh && mesh.name.startsWith('grass-')) mesh.visible = !cut;
           });
         },
       );
@@ -3210,8 +3210,8 @@ async function boot() {
     // Le gouverneur mesure du temps réel : avec le pas de physique bridé à
     // 50 ms, une machine à 1 image par seconde aurait mis quatre minutes à
     // descendre ses paliers. Le plafond évite qu'un retour d'onglet compte
-    // comme une image lente unique.
-    governor?.update(Math.min(rawDt, 0.5));
+    // comme une image lente unique, et un onglet caché ne se dégrade pas.
+    if (!document.hidden) governor?.update(Math.min(rawDt, 0.5));
     const controls = input.update(dt);
 
     if (input.consume('pause')) {
@@ -3505,6 +3505,7 @@ async function boot() {
         fps,
         drawCalls: renderer.info.render.calls,
         triangles: renderer.info.render.triangles,
+        quality: governor ? governor.level : null,
         driftPending: drift.pending,
         shadow: shadowProbe(),
         // Permet au script de contrôle de comparer un frame avec et sans passe
