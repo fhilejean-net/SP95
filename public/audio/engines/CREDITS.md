@@ -38,6 +38,15 @@ transitoire aigu (numpy, scipy et soundfile requis). La Civic 2 000 reçoit
 +0,6 dB de marge au-dessus de la mesure pour rester audible sur le
 haut-parleur d'un téléphone.
 
+Un contrôle automatique avant livraison (`tests/audioDelivery.test.ts` et
+`scripts/verify-engine-delivery.py`, lancé par `npm test` ou
+`npm run audio:verify`) vérifie le format MP3 téléphone (MPEG-1 Layer III mono
+44,1 kHz, trames complètes), l'absence de claquement ou de trou au raccord de
+chaque boucle, puis simule pour chaque voiture une montée en régime de 1 000 à
+8 000 tr/min : la fondamentale d'allumage mesurée par peigne harmonique doit
+monter sans erreur médiane de plus de 8 %, sans chute de plus de 22 % et sans
+saut d'octave.
+
 Pour écouter les prises et le simulateur de régime :
 [`audio-preview.html`](../../audio-preview.html) (servi à `/audio-preview.html`,
 ou `/SP95/audio-preview.html` sur GitHub Pages).
