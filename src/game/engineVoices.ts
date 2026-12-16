@@ -5,6 +5,7 @@
  *
  * `pulsesPerRev` est le nombre d'allumages par tour de vilebrequin :
  *  - 6 pour un V12,
+ *  - 5 pour un V10,
  *  - 4 pour un V8,
  *  - 3 pour un six en ligne ou un flat-6,
  *  - 2 pour un quatre, un birotor ou un V8 à plat,
@@ -19,6 +20,7 @@
 
 export type EngineLayout =
   | 'v12'
+  | 'v10'
   | 'v8Cross'
   | 'v8Supercharged'
   | 'flatSix'
@@ -106,6 +108,31 @@ export const ENGINE_VOICES: Record<EngineLayout, EngineVoice> = {
     drive: 0.3,
     filterBase: 950,
     filterSpan: 4300,
+  },
+  // V10 atmosphérique d'ancienne Formule 1 : cinq allumages par tour, une
+  // nappe très riche qui monte haut sans jamais s'épaissir. C'est le cri du
+  // moteur de la McLaren, à la place du V6 turbo.
+  v10: {
+    harmonics: 22,
+    rolloff: 0.88,
+    evenWeight: 0.86,
+    edge: 0.34,
+    edgeHarmonics: 34,
+    sub: 0.18,
+    lope: 0.008,
+    lopeRatio: 0.5,
+    mech: 0.01,
+    mechHz: 3200,
+    mechQ: 1.9,
+    intakeHz: 1700,
+    intakeSpan: 2300,
+    intakeQ: 1.25,
+    exhaustHz: 330,
+    exhaustTrack: 1.25,
+    exhaustQ: 0.85,
+    drive: 0.3,
+    filterBase: 1300,
+    filterSpan: 5600,
   },
   // V8 américain à vilebrequin croisé : quatre allumages par tour, un grave
   // épais et un battement de demi-ordre qui fait le « burble ».

@@ -27,7 +27,11 @@ export interface CarSoundProfile {
   pulsesPerRev: number;
   turbo: boolean;
   supercharger?: boolean;
-  /** Assistance électrique (IMA de la CR-Z, MGU-K de la F1). */
+  /**
+   * Assistance électrique (IMA de la CR-Z, MGU-K de la F1). Information de
+   * fiche : aucun sifflement d'onduleur n'est joué, on ne l'entend pas dans la
+   * vraie vie.
+   */
   electric?: boolean;
   transmission: Transmission;
   /** Intensité des pétarades à l'échappement, 0..1. */
@@ -61,7 +65,7 @@ const VOICE_TWEAKS: Partial<Record<CarId, Partial<EngineVoice>>> = {
   fk8: { intakeHz: 1200, exhaustHz: 260, edge: 0.24, drive: 0.48 },
   yaris: { intakeHz: 1000, exhaustHz: 230, drive: 0.55 },
   rs7: { exhaustHz: 180, exhaustQ: 1.25, sub: 0.5, drive: 0.68 },
-  f1: { intakeHz: 1500, exhaustHz: 300, edge: 0.34, drive: 0.32, filterBase: 1300, filterSpan: 5200 },
+  f1: { intakeHz: 1800, exhaustHz: 350, edge: 0.36, drive: 0.28, filterBase: 1500, filterSpan: 5800 },
   supra: { intakeHz: 1200, exhaustHz: 240, drive: 0.38 },
   r34: { intakeHz: 1100, exhaustHz: 270, edge: 0.34, drive: 0.42 },
   crz: { intakeHz: 800, intakeSpan: 1000, edge: 0.16, mech: 0.008, exhaustHz: 200, drive: 0.16 },
@@ -176,13 +180,15 @@ export const CAR_SOUNDS: Record<CarId, CarSoundProfile> = {
     pops: 0.55,
     idle: 900,
   },
-  // V6 turbo hybride : trois allumages par tour, sifflement de turbo et de
-  // MGU-K, aucun fart de double embrayage.
+  // Ancienne F1 V10 atmosphérique : cinq allumages par tour, boîte
+  // séquentielle, aucun turbo, aucune assistance sonore. La fiche garde
+  // l'hybride (MGU-K) pour la physique, mais le moteur électrique ne
+  // s'entend pas.
   f1: {
-    layout: 'v6Turbo',
-    cylinders: 6,
-    pulsesPerRev: 3,
-    turbo: true,
+    layout: 'v10',
+    cylinders: 10,
+    pulsesPerRev: 5,
+    turbo: false,
     electric: true,
     transmission: 'sequential',
     pops: 0.12,
@@ -219,8 +225,8 @@ export const CAR_SOUNDS: Record<CarId, CarSoundProfile> = {
     pops: 0.6,
     idle: 850,
   },
-  // Hybride doux : quatre cylindres atmosphérique, CVT et moteur électrique.
-  // Aucune pétarade, aucun turbo.
+  // Hybride doux : quatre cylindres atmosphérique K24, CVT et moteur
+  // électrique. Aucune pétarade, aucun turbo, aucun bruit électrique.
   crz: {
     layout: 'inlineFour',
     cylinders: 4,

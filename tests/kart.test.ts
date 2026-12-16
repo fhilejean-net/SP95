@@ -34,6 +34,11 @@ function kartSpec() {
   return resolveSpec(DEFAULT_SETUP, def!.spec);
 }
 
+test('le kart n’a pas de feux stop', () => {
+  const def = CARS.find((car) => car.id === 'kart');
+  assert.equal(def?.rearLamps?.mode, 'none');
+});
+
 test('le kart tient sa fiche : 100 km/h en moins de 5 s', async () => {
   // Le kart a un premier rapport de 26:1 et des roues de 0,139 m : le volant
   // reflétait 7,8 tonnes à la roue et la caisse plafonnait à 17 km/h à fond.
@@ -94,16 +99,18 @@ test('le kart passe un washboard de 3 cm sans labourer la route', async () => {
 });
 
 test('le kart plafonne à la vitesse de pointe de sa boîte', async () => {
-  // 13 500 tr/min en sixième (0,84) avec 5,5 de couple final et une roue de
-  // 0,139 m : 153 km/h. Le limiteur écrêtait le régime sans couper le couple en
-  // dernier rapport, et le kart montait à 190 km/h — deux fois sa boîte, avec
-  // l'appui qui écrasait la caisse sur la piste.
+  // 13 500 tr/min en sixième (0,84) avec 5,0 de couple final et une roue de
+  // 0,139 m : environ 168 km/h. Le couple est relevé d'autant (990 Nm au lieu
+  // de 900) pour que la poussée à la roue ne baisse pas : les rapports sont plus
+  // longs sans que le kart devienne plus lent. Le limiteur écrêtait le régime
+  // sans couper le couple en dernier rapport, et le kart montait à 190 km/h —
+  // deux fois sa boîte, avec l'appui qui écrasait la caisse sur la piste.
   const world = await makeWorld();
   const car = new Vehicle(world, { x: 0, y: 1.2, z: 0, heading: 0 }, kartSpec());
   drive(world, car, 0.5);
   const top = drive(world, car, 16);
-  assert.ok(top > 140, `le kart ne dépasse pas ${top.toFixed(0)} km/h`);
-  assert.ok(top < 158, `le kart prend ${top.toFixed(0)} km/h, au-delà de sa boîte`);
+  assert.ok(top > 160, `le kart ne dépasse pas ${top.toFixed(0)} km/h`);
+  assert.ok(top < 174, `le kart prend ${top.toFixed(0)} km/h, au-delà de sa boîte`);
   assert.ok(car.position.y > 0, 'le kart est passé sous la route');
 });
 

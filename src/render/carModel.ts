@@ -398,8 +398,9 @@ function addSolidBrakeOverlay(
  * 2. Si une voiture n'a pas de matière de feu (Aventador, RX-7), le feu est
  *    peint dans la texture de carrosserie : on prend les triangles arrière du
  *    corps et le masque rouge y découpe les optiques.
- * 3. Si la voiture n'a aucun pixel rouge (kart, F1, CR-Z), on garde les deux
- *    plaques de secours, posées par rayon sur la façade.
+ * 3. Si la voiture n'a aucun pixel rouge (F1, CR-Z), on garde les deux
+ *    plaques de secours, posées par rayon sur la façade. Le kart n'a aucun feu
+ *    stop : le mode `none` ne pose rien du tout.
  */
 function addRearLamps(
   group: THREE.Group,
@@ -413,6 +414,7 @@ function addRearLamps(
   emptyReverse.visible = false;
 
   const mode = config?.mode ?? 'plates';
+  if (mode === 'none') return { brakeLights: [], reverseLight: emptyReverse };
   if (mode === 'plates') return addFallbackRearLamps(group, config?.plates, wheelGroups);
 
   const wheelParts = new Set<THREE.Object3D>();

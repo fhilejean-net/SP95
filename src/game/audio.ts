@@ -5,10 +5,12 @@
  * synthesiser alone always read as a tone generator, not an engine.
  *
  * Synthesis is kept where a loop cannot react live: the turbo spool, the
- * dump valve and its recorded flutter, the supercharger, the inverter whine,
- * the gearbox, the tyres, the overrun bangs and the dual-clutch fart. The
- * harmonic stack stays too, but low under the loops: it reinforces the firing
- * frequency and is the fallback when no loop is available.
+ * dump valve and its recorded flutter, the supercharger breath, the tyres,
+ * the overrun bangs and the dual-clutch fart. There is no electric inverter
+ * whine (it is not heard over the engine in real life) and no gearbox whistle
+ * (it sounded synthetic). The harmonic stack stays too, but low under the
+ * loops: it reinforces the firing frequency and is the fallback when no loop
+ * is available.
  *
  * Each family has its own bus, so the sound panel can balance them.
  */
@@ -41,15 +43,15 @@ export interface EngineTune {
   redline: number;
   /** Cylinders (or rotors). Kept for display and as a fallback. */
   cylinders: number;
-  /** Firing pulses per crank revolution: 6 for a V12, 4 for a V8, 3 for a
-   *  six, 2 for a four or a birotor, 1.5 for a three, 1 for a two-stroke
-   *  single, 0.5 for a four-stroke single. */
+  /** Firing pulses per crank revolution: 6 for a V12, 5 for a V10, 4 for a
+   *  V8, 3 for a six, 2 for a four or a birotor, 1.5 for a three, 1 for a
+   *  two-stroke single, 0.5 for a four-stroke single. */
   pulsesPerRev?: number;
-  /** Turbocharged engines spool, whistle and flutter. */
+  /** Turbocharged engines spool and flutter. */
   turbo: boolean;
-  /** A belt-driven blower whistles with engine speed instead of boost. */
+  /** A belt-driven blower breathes with engine speed instead of boost. */
   supercharger?: boolean;
-  /** Hybrid assistance: a soft inverter whine under the engine. */
+  /** Hybrid assistance (MGU-K, IMA) : fiche technique, aucun son dédié. */
   electric?: boolean;
   /** 0..2, how open the exhaust is. */
   exhaustLevel: number;
@@ -170,15 +172,9 @@ export class CarAudio {
   private intakeBus: GainNode | null = null;
   private exhaustGain: GainNode | null = null;
   private exhaustFilter: BiquadFilterNode | null = null;
-  private turboGain: GainNode | null = null;
-  private turboOsc: OscillatorNode | null = null;
   private spoolGain: GainNode | null = null;
-  private superOsc: OscillatorNode | null = null;
   private superGain: GainNode | null = null;
-  private electricOsc: OscillatorNode | null = null;
-  private electricGain: GainNode | null = null;
-  private gearOsc: OscillatorNode | null = null;
-  private gearGain: GainNode | null = null;
+  private superFilter: BiquadFilterNode | null = null;
   private tireGain: GainNode | null = null;
   private tireFilter: BiquadFilterNode | null = null;
   private rollGain: GainNode | null = null;
@@ -437,56 +433,30 @@ export class CarAudio {
     this.mechGain = mechGain;
     this.mechFilter = mechFilter;
 
-    // --- Supercharger: a gear-driven whine that follows engine speed, not
-    // boost. It is the Ford GT's signature, not a turbo.
-    const superOsc = ctx.createOscillator();
-    superOsc.type = 'triangle';
-    superOsc.frequency.value = 2200;
+    // --- Supercharger: un souffle filtré qui suit le régime, pas un sifflet
+    // électronique. L'oscillateur aigu donnait un bruit de vaisseau spatial
+    // sur la Ford GT ; le compresseur volumétrique s'entend comme un flux
+    // d'air mécanique, sous le moteur.
+    const superSource = ctx.createBufferSource();
+    superSource.buffer = intakeNoise;
+    superSource.loop = true;
     const superFilter = ctx.createBiquadFilter();
-    superFilter.type = 'lowpass';
-    superFilter.frequency.value = 9000;
+    superFilter.type = 'bandpass';
+    superFilter.frequency.value = 1200;
+    superFilter.Q.value = 2.2;
     const superGain = ctx.createGain();
     superGain.gain.value = 0;
-    superOsc.connect(superFilter);
+    superSource.connect(superFilter);
     superFilter.connect(superGain);
     superGain.connect(engineBus);
-    superOsc.start();
-    this.superOsc = superOsc;
+    superSource.start();
+    this.superFilter = superFilter;
     this.superGain = superGain;
 
-    // --- Hybrid motor: a soft inverter whine under the engine, for the CR-Z
-    // and the F1 car.
-    const electricOsc = ctx.createOscillator();
-    electricOsc.type = 'triangle';
-    electricOsc.frequency.value = 300;
-    const electricFilter = ctx.createBiquadFilter();
-    electricFilter.type = 'lowpass';
-    electricFilter.frequency.value = 4500;
-    const electricGain = ctx.createGain();
-    electricGain.gain.value = 0;
-    electricOsc.connect(electricFilter);
-    electricFilter.connect(electricGain);
-    electricGain.connect(engineBus);
-    electricOsc.start();
-    this.electricOsc = electricOsc;
-    this.electricGain = electricGain;
+    // Pas de sifflement d'onduleur pour la CR-Z ni pour la F1 : dans la vraie
+    // vie, le moteur électrique ne s'entend pas par-dessus le thermique. Pas
+    // de sifflement de boîte non plus : il sonnait synthétique.
 
-    // --- Gearbox whine: a narrow band that follows road speed, kept very low.
-    const gearOsc = ctx.createOscillator();
-    gearOsc.type = 'sawtooth';
-    gearOsc.frequency.value = 900;
-    const gearFilter = ctx.createBiquadFilter();
-    gearFilter.type = 'bandpass';
-    gearFilter.frequency.value = 1600;
-    gearFilter.Q.value = 8;
-    const gearGain = ctx.createGain();
-    gearGain.gain.value = 0;
-    gearOsc.connect(gearFilter);
-    gearFilter.connect(gearGain);
-    gearGain.connect(engineBus);
-    gearOsc.start();
-    this.gearOsc = gearOsc;
-    this.gearGain = gearGain;
 
     // --- Intake honk: follows throttle, gets louder with engine work.
     const intake = ctx.createBufferSource();
@@ -523,20 +493,10 @@ export class CarAudio {
     this.exhaustGain = exhaustGain;
     this.exhaustFilter = exhaustFilter;
 
-    // --- Turbo: a thin high whine that tracks boost.
-    const turboOsc = ctx.createOscillator();
-    turboOsc.type = 'sine';
-    turboOsc.frequency.value = 1200;
-    const turboGain = ctx.createGain();
-    turboGain.gain.value = 0;
-    turboOsc.connect(turboGain);
-    turboGain.connect(turboBus);
-    turboOsc.start();
-    this.turboOsc = turboOsc;
-    this.turboGain = turboGain;
-
-    // The whoosh of air filling the compressor, on top of the whine. It rises
-    // with boost and sits under the engine, not over it.
+    // --- Turbo : le souffle d'air qui remplit le compresseur. Pas de sinus
+    // aigu perché : c'était lui, avec le sifflet de boîte, le bruit de
+    // vaisseau spatial de la RS7. Le souffle monte avec la pression et reste
+    // sous le moteur.
     const spool = ctx.createBufferSource();
     spool.buffer = intakeNoise;
     spool.loop = true;
@@ -774,15 +734,8 @@ export class CarAudio {
     this.exhaustFilter?.Q.setTargetAtTime(voice.exhaustQ, now, 0.1);
     if (this.engineFilter) this.engineFilter.Q.setTargetAtTime(0.7 + voice.drive * 0.8, now, 0.1);
 
-    if (!this.tune.turbo) {
-      this.turboGain?.gain.setTargetAtTime(0, now, 0.05);
-      this.spoolGain?.gain.setTargetAtTime(0, now, 0.05);
-    }
+    if (!this.tune.turbo) this.spoolGain?.gain.setTargetAtTime(0, now, 0.05);
     if (!this.tune.supercharger) this.superGain?.gain.setTargetAtTime(0, now, 0.05);
-    if (!this.tune.electric) this.electricGain?.gain.setTargetAtTime(0, now, 0.05);
-    if (this.tune.transmission !== 'dsg' && this.tune.transmission !== 'sequential') {
-      this.gearGain?.gain.setTargetAtTime(0, now, 0.05);
-    }
   }
 
   /** Moves one channel of the mix; the rest keeps playing. */
@@ -1031,50 +984,23 @@ export class CarAudio {
         0.05,
       );
     }
-    if (this.turboOsc && this.turboGain) {
-      // Keep the whine under the engine: it used to sit on top at half revs.
-      this.turboOsc.frequency.setTargetAtTime(900 + this.boost * 3400 + rpmFactor * 500, now, 0.08);
-      this.turboGain.gain.setTargetAtTime(
-        tune.turbo ? this.boost * 0.014 * (1 + tune.engineLevel * 0.4) : 0,
-        now,
-        0.12,
-      );
-    }
     if (this.spoolGain) {
       this.spoolGain.gain.setTargetAtTime(
-        tune.turbo ? this.boost * (0.0035 + throttle * 0.006) : 0,
+        tune.turbo ? this.boost * (0.005 + throttle * 0.01) : 0,
         now,
         0.08,
       );
     }
-    if (this.superOsc && this.superGain) {
-      this.superOsc.frequency.setTargetAtTime(1200 + rpm * 1.05 + throttle * 200, now, 0.05);
+    if (this.superGain && this.superFilter) {
+      // Bande étroite autour de 500–2 400 Hz : le compresseur s'entend comme
+      // un flux d'air, sans la note fixe qui ressemblait à un vaisseau.
+      this.superFilter.frequency.setTargetAtTime(500 + rpm * 0.32 + throttle * 120, now, 0.06);
       this.superGain.gain.setTargetAtTime(
         tune.supercharger
-          ? (0.004 + rpmFactor * 0.016) * (0.35 + throttle * 0.65) * (grounded ? 1 : 0.6)
+          ? (0.012 + rpmFactor * 0.018) * (0.3 + throttle * 0.7) * (grounded ? 1 : 0.6)
           : 0,
         now,
         0.08,
-      );
-    }
-    if (this.electricOsc && this.electricGain) {
-      // Un sifflement d'onduleur, pas un bourdon : il doit passer au-dessus du
-      // moteur thermique, surtout sur la CR-Z qui reste feutrée.
-      this.electricOsc.frequency.setTargetAtTime(1200 + speed * 35 + throttle * 300, now, 0.08);
-      this.electricGain.gain.setTargetAtTime(
-        tune.electric ? 0.004 + throttle * 0.008 + Math.min(0.006, speed * 0.00015) : 0,
-        now,
-        0.1,
-      );
-    }
-    if (this.gearOsc && this.gearGain) {
-      this.gearOsc.frequency.setTargetAtTime(500 + speed * 26 + gear * 40, now, 0.08);
-      this.gearGain.gain.setTargetAtTime(
-        tune.transmission === 'dsg' || tune.transmission === 'sequential'
-          ? Math.min(0.0035, speed * 0.00007) * (0.4 + throttle * 0.6)
-          : 0,
-        now,
-        0.1,
       );
     }
     if (this.tireGain) {
@@ -1282,46 +1208,57 @@ export class CarAudio {
     if (!ctx || !output) return;
     this.events++;
     const now = ctx.currentTime + delay;
+    // Un vrai pop d'échappement est sourd et court : le corps vient d'un
+    // souffle filtré bas, l'arête n'est qu'un petit craquement au-dessus, et
+    // la pression ajoute un coup de grave. L'ancienne version, très aiguë et
+    // longue, sonnait comme un pétard.
     this.burst({
-      freq: 2000 + Math.random() * 1600,
+      freq: 160 + Math.random() * 120,
       q: 0.8,
-      type: 'bandpass',
-      gain: 0.34 * strength,
-      decay: 0.04,
-      attack: 0.001,
+      type: 'lowpass',
+      gain: 0.46 * strength,
+      decay: 0.07 + Math.random() * 0.035,
+      attack: 0.002,
       delay,
     });
     this.burst({
-      freq: 240 + Math.random() * 140,
-      q: 1.1,
-      type: 'lowpass',
-      gain: 0.5 * strength,
-      decay: 0.14,
-      attack: 0.002,
+      freq: 750 + Math.random() * 750,
+      q: 0.9,
+      type: 'bandpass',
+      gain: 0.15 * strength,
+      decay: 0.02 + Math.random() * 0.01,
+      attack: 0.001,
       delay,
     });
     const osc = ctx.createOscillator();
     this.track(osc);
     osc.type = 'sine';
     const start = now;
-    osc.frequency.setValueAtTime(120 + Math.random() * 50, start);
-    osc.frequency.exponentialRampToValueAtTime(42, start + 0.1);
+    osc.frequency.setValueAtTime(88 + Math.random() * 34, start);
+    osc.frequency.exponentialRampToValueAtTime(40, start + 0.09);
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.0001, start);
-    gain.gain.exponentialRampToValueAtTime(0.28 * strength, start + 0.004);
-    gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.11);
+    gain.gain.exponentialRampToValueAtTime(0.22 * strength, start + 0.005);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.1);
     osc.connect(gain);
     gain.connect(output);
     osc.start(start);
-    osc.stop(start + 0.13);
+    osc.stop(start + 0.115);
   }
 
-  /** Overrun bangs: a handful of uneven shots, never a machine gun. */
+  /**
+   * Overrun pops : une à trois détonations espacées et inégales, jamais une
+   * rafale de mitraillette. Chaque coup a son propre retard et sa force.
+   */
   private pops(count: number, strength: number): void {
     if (!this.ctx) return;
-    for (let i = 0; i < Math.min(8, count); i++) {
-      const delay = i * (0.035 + Math.random() * 0.05);
-      this.bang((0.55 + Math.random() * 0.45) * Math.max(0.08, strength), delay);
+    const shots = Math.min(3, Math.max(1, Math.round(count * 0.5)));
+    const base = Math.max(0.1, strength);
+    let delay = 0;
+    for (let i = 0; i < shots; i++) {
+      const power = base * (0.75 + Math.random() * 0.35) * (i === 0 ? 1 : 0.82);
+      this.bang(power, delay);
+      delay += 0.11 + Math.random() * 0.17;
     }
   }
 

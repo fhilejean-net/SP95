@@ -40,11 +40,13 @@ test('un V12, un V8, un flat-6 et un quatre ne tirent pas au même rythme', () =
   assert.equal(CAR_SOUNDS.fk8.pulsesPerRev, 2);
   assert.equal(CAR_SOUNDS.rx7.pulsesPerRev, 2);
   assert.equal(CAR_SOUNDS.yaris.pulsesPerRev, 1.5);
+  assert.equal(CAR_SOUNDS.f1.pulsesPerRev, 5);
   assert.equal(CAR_SOUNDS.kart.pulsesPerRev, 1);
 
-  // À 6 000 tr/min, le V12 allume à 600 Hz, le quatre à 200 Hz et le kart à
-  // 100 Hz : trois hauteurs et trois timbres différents.
+  // À 6 000 tr/min, le V12 allume à 600 Hz, le V10 à 500 Hz, le quatre à
+  // 200 Hz et le kart à 100 Hz : des hauteurs et des timbres différents.
   assert.equal(firingFrequency(6000, 6), 600);
+  assert.equal(firingFrequency(6000, 5), 500);
   assert.equal(firingFrequency(6000, 4), 400);
   assert.equal(firingFrequency(6000, 2), 200);
   assert.equal(firingFrequency(6000, 1), 100);
@@ -89,9 +91,13 @@ test('la suralimentation suit la vraie voiture', () => {
   assert.equal(crz.electric, true);
   assert.equal(crz.pops, 0);
 
+  // La F1 joue un V10 atmosphérique d'ancienne Formule 1 : plus de turbo. Elle
+  // garde la fiche hybride (MGU-K), mais le moteur électrique ne s'entend pas.
   const f1 = carSoundTune('f1', 9500, { engine: 0, exhaust: 0 });
-  assert.equal(f1.turbo, true);
+  assert.equal(f1.turbo, false);
   assert.equal(f1.electric, true);
+  assert.equal(f1.cylinders, 10);
+  assert.equal(f1.pulsesPerRev, 5);
 
   const bike = bikeSoundTune(7600);
   assert.equal(bike.turbo, false);
@@ -259,13 +265,14 @@ test('la sonie de chaque prise est corrigée après le passe-haut de lecture', (
     assert.ok(trim >= 0.7 && trim <= 1.5, `${id} : correction ${trim}`);
   }
   // Le RMS brut du ralenti moto est gonflé par du sous-grave coupé au jeu :
-  // sans correction il arrive bien sous la prise sportive. La V12 5 000, elle,
-  // est trop brillante et doit être baissée par rapport à ses voisines.
+  // sans correction il arrive bien sous la prise sportive. Les prises V12
+  // hautes, elles, sont trop brillantes et doivent être baissées par rapport à
+  // leurs voisines.
   assert.ok(
     ENGINE_SAMPLE_LOUDNESS_TRIMS.bikeIdle > ENGINE_SAMPLE_LOUDNESS_TRIMS.bikeRev,
     'le ralenti moto doit être relevé',
   );
-  assert.ok(ENGINE_SAMPLE_LOUDNESS_TRIMS.v12_5000 < 0.8, 'la V12 5 000 doit être baissée');
+  assert.ok(ENGINE_SAMPLE_LOUDNESS_TRIMS.v12_8000 < 0.9, 'la V12 8 000 doit être baissée');
   assert.ok(ENGINE_SAMPLE_LOUDNESS_TRIMS.i4civic_2000 > 1.1, 'la Civic 2 000 doit être relevée');
 });
 
@@ -379,14 +386,18 @@ test('les prises suivent la vraie architecture, pas une boucle générique', () 
   const trueno = ENGINE_SAMPLE_PROFILES.trueno.layers.map((layer) => layer.sample);
   const v12 = ENGINE_SAMPLE_PROFILES.aventador.layers.map((layer) => layer.sample);
   const v8 = ENGINE_SAMPLE_PROFILES.rs7.layers.map((layer) => layer.sample);
+  const v8gt = ENGINE_SAMPLE_PROFILES.gt40.layers.map((layer) => layer.sample);
   const rotary = ENGINE_SAMPLE_PROFILES.rx7.layers.map((layer) => layer.sample);
+  const crz = ENGINE_SAMPLE_PROFILES.crz.layers.map((layer) => layer.sample);
   const bike = BIKE_SAMPLE_PROFILE.layers.map((layer) => layer.sample);
 
   assert.ok(i20.every((sample) => sample.startsWith('i4civic')), 'la i20 passe par la Civic');
   assert.ok(trueno.every((sample) => sample.startsWith('i4na')), 'la Trueno garde un quatre atmosphérique');
   assert.ok(v12.every((sample) => sample.startsWith('v12')), 'l’Aventador hurle sur la banque V12');
   assert.ok(v8.every((sample) => sample.startsWith('v8_')), 'la RS7 garde la banque V8');
+  assert.ok(v8gt.every((sample) => sample.startsWith('v8gt_')), 'la Ford GT a sa banque V8 compressé');
   assert.ok(rotary.every((sample) => sample.startsWith('rotary')), 'la RX-7 garde le birotor');
+  assert.ok(crz.every((sample) => sample.startsWith('k24')), 'la CR-Z passe par le K24');
   assert.deepEqual(bike, ['bikeIdle', 'bikeRev']);
 
   const kartSamples = ENGINE_SAMPLE_PROFILES.kart.layers.map((layer) => layer.sample);
@@ -394,12 +405,14 @@ test('les prises suivent la vraie architecture, pas une boucle générique', () 
 
   const f1 = ENGINE_SAMPLE_PROFILES.f1.layers.map((layer) => layer.sample);
   assert.deepEqual(f1, [
-    'flat6_3000',
-    'flat6_4000',
-    'flat6_5000',
-    'flat6_6000',
-    'flat6_7000',
-    'flat6_8000',
+    'v10_2500',
+    'v10_3000',
+    'v10_4000',
+    'v10_5000',
+    'v10_6000',
+    'v10_7000',
+    'v10_8000',
+    'v10_9000',
   ]);
 });
 

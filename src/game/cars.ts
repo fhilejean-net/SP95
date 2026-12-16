@@ -6,8 +6,8 @@ import { STOCK_SPEC, type VehicleSpec } from '../physics/vehicle.ts';
  * texture de carrosserie, et quelques-unes n'en dessinent aucun.
  */
 export interface RearLampConfig {
-  /** Matière d'optique, pixels rouges de la peinture, ou plaques de secours. */
-  mode: 'material' | 'paint' | 'plates';
+  /** Matière d'optique, pixels rouges de la peinture, plaques de secours, ou aucun feu. */
+  mode: 'material' | 'paint' | 'plates' | 'none';
   /** Noms de matières à lire en mode `material` (insensible à la casse). */
   materials?: string[];
   /** Part de la largeur centrale à laisser éteinte (0..1), feux séparés. */
@@ -753,8 +753,8 @@ export const CARS: CarDef[] = [
     origin: 'Kart de location, moteur changé',
     // Ré-exporté sans simplification (22 060 triangles) : 9,5 → 2,5 Mo.
     model: 'models/vehicles/go_kart_opt.glb',
-    // Pas de feu dessiné : plaques de secours.
-    rearLamps: { mode: 'plates' },
+    // Le kart n'a pas de feux stop : aucun feu, ni matière, ni plaque de secours.
+    rearLamps: { mode: 'none' },
     // Le kart est authoré nez vers +Z : sur la vue de côté, le volant, le
     // siège et le numéro regardent +Z, et l'essieu large est derrière. Le jeu,
     // lui, avance vers -Z — sans ce demi-tour, il roule en marche arrière et la
@@ -784,22 +784,25 @@ export const CARS: CarDef[] = [
       // la piste et une boîte dont il sortait de 70 km/h : il garde son moteur,
       // pas ses défauts.
       mass: 220,
-      // 900 Nm : le monocylindre débridé du paddock. Au-delà, le pneu arrière
+      // 990 Nm : le monocylindre débridé du paddock. Au-delà, le pneu arrière
       // sature bien avant le moteur — mesuré, 900 et 1 500 Nm donnent le même
       // 0 à 100 km/h. C'est l'inertie du volant, pas le couple, qui bridait le
-      // kart (voir `reflectedCap` dans vehicle.ts).
-      peakTorque: 900,
+      // kart (voir `reflectedCap` dans vehicle.ts). Le couple est relevé d'autant
+      // que la démultiplication finale est allongée (990/900 = 5,5/5,0) : la
+      // poussée à la roue ne change pas, le kart ne perd rien en accélération.
+      peakTorque: 990,
       peakTorqueRpm: 8000,
       redlineRpm: 13500,
       upshiftRpm: 12800,
       // Démultiplication de pointe : 13 500 tr/min en sixième, roue de 13,9 cm.
       // À 6,2 le kart plafonnait à 136 km/h, mais il y arrivait en tirant
       // 234 Nm seulement (le couple s'effondre à 13 500 tr/min) : il n'avait
-      // plus rien à donner sur la ligne droite de Suzuka. À 5,5 il tire 153 km/h
-      // en sixième et, surtout, il y arrive à 11 900 tr/min, où le moteur sort
-      // encore 378 Nm. La boîte reste la seule limite — 190 km/h était un bug
-      // de limiteur, pas une vitesse.
-      finalDrive: 5.5,
+      // plus rien à donner sur la ligne droite de Suzuka. À 5,0 la boîte tire
+      // environ 168 km/h en sixième, avec le même couple à la roue qu'à 5,5 :
+      // les rapports sont simplement plus longs, sans rendre le kart plus lent.
+      // La boîte reste la seule limite — 190 km/h était un bug de limiteur, pas
+      // une vitesse.
+      finalDrive: 5.0,
       dragArea: 0.95,
       // Un kart n'a pas d'aileron : 3,2 m² d'appui valaient 5,4 kN à 190 km/h,
       // deux fois et demie le poids, la suspension restait sur ses butées et le
