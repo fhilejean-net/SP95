@@ -19,6 +19,7 @@ import {
   ENGINE_SAMPLE_ANCHORS,
   ENGINE_SAMPLE_FILES,
   ENGINE_SAMPLE_LOUDNESS_TRIMS,
+  ENGINE_SAMPLE_PULSES,
   engineSampleMix,
   type EngineSampleId,
   type EngineSampleProfile,
@@ -144,18 +145,36 @@ function engineWave(
   return ctx.createPeriodicWave(real, imag);
 }
 
+interface EngineVoiceNode {
+  source: AudioBufferSourceNode;
+  gain: GainNode;
+  norm: number;
+  /** Vitesse réellement appliquée (avec la micro-variation de hauteur). */
+  rate: number;
+  /** Vitesse demandée par le régime, avant variation. */
+  targetRate: number;
+  /** Phase du fondamental d'allumage, en radians. */
+  phase: number;
+}
+
 export class CarAudio {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
   private engineGain: GainNode | null = null;
   private engineFilter: BiquadFilterNode | null = null;
-  /** Chaîne du moteur enregistré : filtre de charge, bus, réverbération. */
+  /** Chaîne du moteur enregistré : filtre de charge puis bus. */
   private sampleBus: GainNode | null = null;
   private sampleFilter: BiquadFilterNode | null = null;
-  private sampleSources = new Map<
-    EngineSampleId,
-    { source: AudioBufferSourceNode; gain: GainNode; norm: number }
-  >();
+  /** Prises réellement en train de jouer : deux au plus à un instant donné. */
+  private engineVoices = new Map<EngineSampleId, EngineVoiceNode>();
+  /** Sources en cours d'extinction après un changement de voiture ou de prise. */
+  private retiring = new Set<AudioBufferSourceNode>();
+  /** Banque active seulement : ses MP3 décodés et leurs normes de lecture. */
+  private engineBuffers = new Map<EngineSampleId, AudioBuffer>();
+  private engineNorms = new Map<EngineSampleId, number>();
+  private enginePending = new Set<EngineSampleId>();
+  private engineBankProfileKey = '';
+  private engineBankToken = 0;
   /** 0..1 : niveau des prises, qui suit la charge et le rupteur. */
   private sampleFade = 0;
   /** 0..1 : présence des prises, pour baisser la synthèse sans baisser le son. */
@@ -246,9 +265,21 @@ export class CarAudio {
     return this.samples.size;
   }
 
-  /** Boucles moteur prêtes à jouer. Zéro = la synthèse seule fait le moteur. */
+  /** Boucles moteur prêtes à jouer pour la voiture active. Zéro = synthèse seule. */
   get loadedEngineSamples(): number {
-    return this.sampleSources.size;
+    return this.engineBuffers.size;
+  }
+
+  /** Prises moteur actives (deux au plus ; les sources éteintes sortent du compte). */
+  get activeEngineVoices(): number {
+    return this.engineVoices.size;
+  }
+
+  /** Banque chargée pour la voiture active (ex. `v12`, `i4civic`, `kart`). */
+  get engineBank(): string {
+    const first = this.engineBankProfileKey.split('|')[0] ?? '';
+    if (first === 'bikeIdle' || first === 'bikeRev') return 'bike';
+    return first.replace(/_.*$/, '');
   }
 
   init(): void {
@@ -294,10 +325,10 @@ export class CarAudio {
     const windBus = bus('wind');
     const effectsBus = bus('effects');
 
-    // --- Moteur enregistré. Les prises sont sommées ici, passées dans un
-    // filtre qui s'ouvre avec la charge, puis dans une courte réverbération :
-    // sans elle, une boucle sortie du casque sonne collée au micro, pas dans
-    // une rue. Le fader moteur agit sur tout l'ensemble.
+    // --- Moteur enregistré. Les prises sont sommées ici et passées dans un
+    // filtre qui s'ouvre avec la charge. Pas de réverbération : elle ajoutait
+    // un convolver à toutes les boucles et alourdissait le moteur audio sur
+    // téléphone ; le fader moteur agit sur tout l'ensemble.
     const sampleFilter = ctx.createBiquadFilter();
     sampleFilter.type = 'lowpass';
     sampleFilter.frequency.value = 2200;
@@ -310,21 +341,6 @@ export class CarAudio {
     sampleFilter.connect(sampleHighpass);
     sampleHighpass.connect(sampleBus);
     sampleBus.connect(engineBus);
-    const impulse = ctx.createBuffer(2, Math.floor(ctx.sampleRate * 0.26), ctx.sampleRate);
-    for (let channel = 0; channel < impulse.numberOfChannels; channel++) {
-      const data = impulse.getChannelData(channel);
-      for (let i = 0; i < data.length; i++) {
-        const t = i / data.length;
-        data[i] = (Math.random() * 2 - 1) * Math.pow(1 - t, 3);
-      }
-    }
-    const room = ctx.createConvolver();
-    room.buffer = impulse;
-    const roomGain = ctx.createGain();
-    roomGain.gain.value = 0.09;
-    sampleBus.connect(room);
-    room.connect(roomGain);
-    roomGain.connect(engineBus);
     this.sampleFilter = sampleFilter;
     this.sampleBus = sampleBus;
 
@@ -579,8 +595,9 @@ export class CarAudio {
     this.windFilter = windFilter;
 
     // Les sons enregistrés sont décodés après le premier geste du joueur.
+    // Pour le moteur, seule la banque de la voiture active est chargée.
     void this.loadSamples(ctx);
-    void this.loadEngineSamples(ctx);
+    this.ensureEngineBank();
 
     // Bursts and impacts live on the effects bus.
     this.effects = effectsBus;
@@ -609,69 +626,105 @@ export class CarAudio {
   }
 
   /**
-   * Décode les prises moteur puis lance une boucle par prise, à niveau zéro.
-   * Elles tournent toutes en permanence : changer de voiture ne fait que
-   * changer les fondus, sans recréer de source ni cliquer. Une prise absente
-   * laisse simplement sa place à la synthèse.
-   *
-   * Toutes les sources démarrent au **même instant, à la position zéro**. Les
-   * fichiers ont été coupés sur un nombre entier de cycles et commencent sur
-   * la même phase du fondamental : à vitesse égale, deux prises du même fondu
-   * restent donc en phase. Un démarrage décalé ou aléatoire créait un battement
-   * entre les deux prises au lieu d'un simple changement de timbre.
+   * Charge uniquement les prises de la banque de la voiture active. Changer de
+   * voiture relâche les sources et les tampons de l'ancienne banque : avec les
+   * 57 boucles qui tournaient en permanence, le téléphone saccadait.
    */
-  private async loadEngineSamples(ctx: AudioContext): Promise<void> {
-    const base = import.meta.env.BASE_URL ?? '/';
-    const entries = Object.entries(ENGINE_SAMPLE_FILES) as [EngineSampleId, string][];
-    const decoded = await Promise.all(
-      entries.map(async ([id, path]): Promise<{ id: EngineSampleId; buffer: AudioBuffer } | null> => {
-        try {
-          const response = await fetch(base + path);
-          if (!response.ok) throw new Error(`HTTP ${response.status}`);
-          const buffer = await ctx.decodeAudioData(await response.arrayBuffer());
-          return { id, buffer };
-        } catch (error) {
-          console.warn('[audio]', path, error);
-          return null;
-        }
-      }),
-    );
-    const ready = decoded.filter((entry): entry is { id: EngineSampleId; buffer: AudioBuffer } =>
-      entry !== null,
-    );
-    if (ready.length === 0) return;
-    const startAt = ctx.currentTime + 0.05;
-    for (const { id, buffer } of ready) this.startEngineLoop(ctx, id, buffer, startAt);
+  private ensureEngineBank(): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.sampleFilter) return;
+    const profile = this.tune.samples;
+    if (!profile || profile.layers.length === 0) {
+      this.stopAllEngineVoices();
+      this.engineBankProfileKey = '';
+      this.engineBankToken++;
+      this.engineBuffers.clear();
+      this.engineNorms.clear();
+      this.enginePending.clear();
+      return;
+    }
+    const key = profile.layers.map((layer) => layer.sample).join('|');
+    if (key === this.engineBankProfileKey) return;
+    this.engineBankProfileKey = key;
+    const token = ++this.engineBankToken;
+    this.stopAllEngineVoices();
+    this.engineBuffers.clear();
+    this.engineNorms.clear();
+    this.enginePending.clear();
+    for (const layer of profile.layers) {
+      const id = layer.sample;
+      if (this.enginePending.has(id)) continue;
+      this.enginePending.add(id);
+      void this.loadEngineBuffer(ctx, id, token);
+    }
   }
 
-  private startEngineLoop(
-    ctx: AudioContext,
-    id: EngineSampleId,
-    buffer: AudioBuffer,
-    startAt: number,
-  ): void {
-    const filter = this.sampleFilter;
-    if (!filter) return;
-    const source = ctx.createBufferSource();
-    source.buffer = buffer;
-    source.loop = true;
-    const gain = ctx.createGain();
-    gain.gain.value = 0;
-    source.connect(gain);
-    gain.connect(filter);
-    const rms = bufferRms(buffer);
-    const trim = ENGINE_SAMPLE_LOUDNESS_TRIMS[id] ?? 1;
-    const norm = Math.min(3, Math.max(0.25, 0.075 / Math.max(0.0001, rms))) * trim;
-    // La vitesse est déjà celle du ralenti : sinon les premières millisecondes
-    // jouent à la hauteur de la prise et les phases se décalent entre couches.
-    // Elle n'est pas bornée : la source est muette, mais sa phase doit déjà
-    // être celle du régime. Une borne décalait les prises silencieuses, qui
-    // revenaient avec une phase arbitraire au moment de leur fondu.
-    const bias = this.tune.samples?.rateBias ?? 1;
-    source.playbackRate.value =
-      (this.prevRpm / Math.max(1, ENGINE_SAMPLE_ANCHORS[id])) * bias;
-    source.start(startAt, 0);
-    this.sampleSources.set(id, { source, gain, norm });
+  /** Décode un MP3 de prise et calcule sa norme de lecture. */
+  private async loadEngineBuffer(ctx: AudioContext, id: EngineSampleId, token: number): Promise<void> {
+    const path = ENGINE_SAMPLE_FILES[id];
+    try {
+      if (!path) throw new Error('prise inconnue');
+      const base = import.meta.env.BASE_URL ?? '/';
+      const response = await fetch(base + path);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const buffer = await ctx.decodeAudioData(await response.arrayBuffer());
+      if (token !== this.engineBankToken || this.ctx !== ctx) return;
+      this.engineBuffers.set(id, buffer);
+      const rms = bufferRms(buffer);
+      const trim = ENGINE_SAMPLE_LOUDNESS_TRIMS[id] ?? 1;
+      const norm = Math.min(3, Math.max(0.25, 0.075 / Math.max(0.0001, rms))) * trim;
+      this.engineNorms.set(id, norm);
+    } catch (error) {
+      console.warn('[audio]', path, error);
+    } finally {
+      if (token === this.engineBankToken) this.enginePending.delete(id);
+    }
+  }
+
+  /** Éteint une source en douceur puis la libère. */
+  private retireEngineVoice(ctx: AudioContext, node: EngineVoiceNode, fade = 0.05): void {
+    const now = ctx.currentTime;
+    const source = node.source;
+    try {
+      node.gain.gain.cancelScheduledValues(now);
+      node.gain.gain.setTargetAtTime(0, now, Math.max(0.01, fade));
+      source.stop(now + fade * 6 + 0.08);
+    } catch {
+      try {
+        source.stop();
+      } catch {
+        // Source déjà arrêtée.
+      }
+    }
+    source.onended = () => {
+      this.retiring.delete(source);
+      try {
+        node.gain.disconnect();
+      } catch {
+        // Déjà déconnectée.
+      }
+    };
+    this.retiring.add(source);
+    while (this.retiring.size > 4) {
+      const oldest = this.retiring.values().next().value;
+      if (!oldest) break;
+      this.retiring.delete(oldest);
+      try {
+        oldest.stop();
+      } catch {
+        // Déjà arrêtée.
+      }
+    }
+  }
+
+  private stopAllEngineVoices(fade = 0.05): void {
+    const ctx = this.ctx;
+    if (!ctx) {
+      this.engineVoices.clear();
+      return;
+    }
+    for (const node of this.engineVoices.values()) this.retireEngineVoice(ctx, node, fade);
+    this.engineVoices.clear();
   }
 
   /** Applies the current garage spec: engine voice, turbo, gearbox, pops. */
@@ -708,11 +761,8 @@ export class CarAudio {
     if (!ctx) return;
     const voice = this.tune.voice ?? ENGINE_VOICES.inlineFour;
     const now = ctx.currentTime;
-    // Toutes les prises de la voiture précédente se taisent tout de suite ;
-    // seules celles du nouveau profil seront réanimées par `update`.
-    for (const layer of this.sampleSources.values()) {
-      layer.gain.gain.setTargetAtTime(0, now, 0.03);
-    }
+    // Libère les prises de la voiture précédente et charge la nouvelle banque.
+    this.ensureEngineBank();
 
     // New harmonic stacks for the new engine. The frequency is set every
     // frame; only the colour changes here.
@@ -814,14 +864,11 @@ export class CarAudio {
     const limiterCut =
       limiter && throttle > 0.25 && Math.floor(now / 0.07) % 2 === 0 ? 0.3 : 1;
 
-    // --- Moteur enregistré. La vitesse de lecture suit le régime, pas une
-    // hauteur fixe : c'est ce qui fait chanter la prise au lieu de la répéter.
-    // Deux prises se recouvrent au passage de régime, et le filtre s'ouvre
-    // avec la charge comme un papillon qu'on ouvre.
-    // Une boucle encore en téléchargement ne doit pas baisser le moteur : le
-    // mélange est normalisé sur celles qui sont déjà là, quitte à n'en jouer
-    // qu'une. Si aucune ne couvre ce régime, la synthèse reprend la main.
-    const loadedSamples = new Set(this.sampleSources.keys());
+    // --- Moteur enregistré : uniquement la banque de la voiture active.
+    // De nouvelles prises démarrent quand elles entrent dans le fondu, et les
+    // anciennes s'éteignent quand elles en sortent. Deux sources actives au
+    // plus : c'est ce qui tient sur un téléphone sans saccader.
+    const loadedSamples = new Set(this.engineBuffers.keys());
     // Le fondu entre les deux prises glisse lentement (±0,22) : à régime
     // constant, ce sont deux enregistrements qui se relaient, pas un seul qui
     // répète. Deux boucles de longueurs différentes ne se retrouvent jamais
@@ -829,37 +876,77 @@ export class CarAudio {
     this.breath += dt;
     const drift =
       0.62 * Math.sin(this.breath * 0.44 + 0.9) + 0.38 * Math.sin(this.breath * 0.79 + 2.1);
+    // Micro-variation de hauteur commune aux prises : le régime ne gèle jamais
+    // au hertz près, ce qui rend la répétition de boucle inaudible.
+    const wobble =
+      1 + 0.0035 * Math.sin(this.breath * 1.13 + 0.4) + 0.002 * Math.sin(this.breath * 2.71 + 1.9);
+    for (const [id, node] of this.engineVoices) {
+      const anchor = Math.max(1, ENGINE_SAMPLE_ANCHORS[id]);
+      const pulses = ENGINE_SAMPLE_PULSES[id] ?? 1;
+      node.rate = node.targetRate * wobble;
+      node.phase =
+        (node.phase + 2 * Math.PI * ((anchor * pulses) / 60) * node.rate * dt) % (2 * Math.PI);
+      node.source.playbackRate.setTargetAtTime(node.rate, now, 0.025);
+    }
     const sampleVoices = tune.samples
       ? engineSampleMix(tune.samples, rpm, loadedSamples, drift)
       : [];
-    // Toutes les prises du profil suivent le régime, même celles qui sont
-    // muettes à cet instant. C'est ce qui garde leur phase : une prise qui
-    // n'était mise à jour qu'au moment de son fondu arrivait avec une phase
-    // arbitraire et annulait le fondamental de l'autre prise. La vitesse n'est
-    // pas bornée ici ; les prises hors de portée restent simplement à gain nul.
-    if (tune.samples) {
-      const bias = tune.samples.rateBias ?? 1;
-      for (const layer of tune.samples.layers) {
-        const source = this.sampleSources.get(layer.sample);
-        if (!source) continue;
-        source.source.playbackRate.setValueAtTime(
-          (rpm / Math.max(1, ENGINE_SAMPLE_ANCHORS[layer.sample])) * bias,
-          now,
-        );
+    // Phase de référence : celle de la prise déjà en cours la plus forte, ou 0
+    // (début de cycle, les fichiers sont alignés en phase) si aucune ne joue.
+    // Une nouvelle prise démarre à cette phase : le fondu additionne deux
+    // timbres au lieu de les faire se battre.
+    let referencePhase = 0;
+    let referenceGain = -1;
+    for (const voice of sampleVoices) {
+      const node = this.engineVoices.get(voice.sample);
+      if (node && voice.gain > referenceGain) {
+        referenceGain = voice.gain;
+        referencePhase = node.phase;
       }
     }
     const usedSamples = new Set<EngineSampleId>();
     let sampleLoad = 0;
     for (const voice of sampleVoices) {
-      const layer = this.sampleSources.get(voice.sample);
-      if (!layer) continue;
-      usedSamples.add(voice.sample);
+      const id = voice.sample;
+      let node = this.engineVoices.get(id);
+      if (!node) {
+        const buffer = this.engineBuffers.get(id);
+        if (!buffer) continue;
+        const anchor = Math.max(1, ENGINE_SAMPLE_ANCHORS[id]);
+        const pulses = ENGINE_SAMPLE_PULSES[id] ?? 1;
+        const firing = Math.max(1, (anchor * pulses) / 60);
+        // Décalage dans la boucle pour tomber sur la phase de référence : une
+        // fraction de cycle d'allumage, plus courte qu'une période.
+        const offset = Math.max(0, Math.min((referencePhase / (2 * Math.PI)) / firing, buffer.duration - 0.01));
+        const source = ctx.createBufferSource();
+        source.buffer = buffer;
+        source.loop = true;
+        source.playbackRate.value = voice.rate * wobble;
+        const gain = ctx.createGain();
+        gain.gain.value = 0;
+        source.connect(gain);
+        if (this.sampleFilter) gain.connect(this.sampleFilter);
+        source.start(now, offset);
+        node = {
+          source,
+          gain,
+          norm: this.engineNorms.get(id) ?? 1,
+          rate: voice.rate * wobble,
+          targetRate: voice.rate,
+          phase: referencePhase,
+        };
+        this.engineVoices.set(id, node);
+      }
+      usedSamples.add(id);
       sampleLoad += voice.gain;
-      layer.gain.gain.setTargetAtTime(voice.gain * layer.norm, now, 0.055);
+      node.targetRate = voice.rate;
+      node.gain.gain.setTargetAtTime(voice.gain * node.norm, now, 0.05);
     }
-    for (const layer of tune.samples?.layers ?? []) {
-      if (usedSamples.has(layer.sample)) continue;
-      this.sampleSources.get(layer.sample)?.gain.gain.setTargetAtTime(0, now, 0.06);
+    // Une prise sortie du fondu s'éteint puis se libère.
+    for (const [id, node] of this.engineVoices) {
+      if (usedSamples.has(id)) continue;
+      this.engineVoices.delete(id);
+      this.retireEngineVoice(ctx, node);
     }
     // La charge compte plus que le régime : un moteur au ralenti ou au lever
     // de pied est nettement plus discret qu'à pleine ouverture. L'ancienne

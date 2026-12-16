@@ -145,14 +145,17 @@ try {
   const samples = await waitFor(() => window.__sp95.audioSamples >= 2, 40_000);
   check('the given recordings decode', Boolean(samples), `${samples} buffers`);
 
-  // The recorded engine loops are the engine now: the seven banks plus the
-  // kart and bike takes must arrive, or a car falls back to the synthesiser
-  // on its own.
-  const engineSamples = await waitFor(() => window.__sp95.audioEngineSamples >= 51, 60_000);
+  // Only the active car's bank is fetched and decoded now (6 to 8 MP3s), not
+  // all 67 takes at once: loading and looping every bank stalled phones.
+  const engineSamples = await waitFor(
+    () => window.__sp95.audioEngineSamples >= 6 && window.__sp95.audioEngineSamples <= 8,
+    60_000,
+  );
+  const engineBank = await page.evaluate(() => window.__sp95.audioEngineBank);
   check(
-    'the recorded engine loops decode',
+    'only the active engine bank decodes',
     Boolean(engineSamples),
-    `${engineSamples} engine loops`,
+    `${engineSamples} loops (${engineBank})`,
   );
 
   // Garage: pick a part, make sure the car is rebuilt with it.
@@ -200,6 +203,18 @@ try {
       !document.querySelector('#showroom-list .car-card.loading'),
     60_000,
   );
+  const civicBank = await waitFor(
+    () =>
+      window.__sp95.audioEngineBank === 'i4civic' &&
+      window.__sp95.audioEngineSamples >= 6 &&
+      window.__sp95.audioEngineSamples <= 8,
+    30_000,
+  );
+  check(
+    'switching car swaps the engine bank instead of piling banks up',
+    Boolean(civicBank),
+    `${await page.evaluate(() => window.__sp95.audioEngineSamples)} loops`,
+  );
   const pickup = await page.evaluate(() => ({
     spec: window.__sp95.spec,
     redline: window.__sp95.redline,
@@ -219,11 +234,29 @@ try {
   await page.click('#showroom-list .car-card[data-car="aventador"]');
   await page.click('#btn-showroom-pick');
   await waitFor(() => window.__sp95.car === 'aventador', 60_000);
+  const v12Bank = await waitFor(
+    () =>
+      window.__sp95.audioEngineBank === 'v12' &&
+      window.__sp95.audioEngineSamples >= 8 &&
+      window.__sp95.audioEngineSamples <= 8,
+    30_000,
+  );
+  check('the Aventador loads its V12 bank and drops the Civic one', Boolean(v12Bank));
   await page.click('#btn-showroom-close');
 
   await page.click('#btn-free');
   await page.waitForFunction(() => window.__sp95.mode === 'free');
   await page.waitForTimeout(700);
+  const engineLive = await page.evaluate(() => ({
+    bank: window.__sp95.audioEngineBank,
+    loaded: window.__sp95.audioEngineSamples,
+    voices: window.__sp95.audioEngineVoices,
+  }));
+  check(
+    'the engine plays at most two sources from the active bank',
+    engineLive.bank === 'v12' && engineLive.loaded <= 8 && engineLive.voices >= 1 && engineLive.voices <= 2,
+    `${engineLive.voices} active loops`,
+  );
 
   await page.keyboard.press('Escape');
   const paused = await waitFor(() => window.__sp95.paused === true, 8000);

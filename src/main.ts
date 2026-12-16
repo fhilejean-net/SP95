@@ -3570,6 +3570,12 @@ async function boot() {
     get audioEngineSamples() {
       return audio.loadedEngineSamples;
     },
+    get audioEngineVoices() {
+      return audio.activeEngineVoices;
+    },
+    get audioEngineBank() {
+      return audio.engineBank;
+    },
     get drivetrain() {
       const t = vehicle.telemetryState;
       return { gear: t.gear, rpm: t.rpm, limiter: t.limiter, shifting: t.shifting };

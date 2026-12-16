@@ -1,7 +1,8 @@
 """Mesure les boucles de moteur : sonie, niveau utile et raccord.
 
-Sert à vérifier que les 51 prises ont le même niveau perçu, que leur ancrage
-correspond bien au fondamental d'allumage et que la boucle ne claque pas.
+Sert à vérifier que les 67 prises (plus le kart et la moto) ont le même niveau
+perçu, que leur ancrage correspond bien au fondamental d'allumage et que la
+boucle ne claque pas.
 Usage : python3 scripts/analyze-engine-audio.py
 """
 import glob
@@ -97,7 +98,7 @@ def join_hf_ratio(x, sr):
 
 
 rows = []
-for path in sorted(glob.glob('public/audio/engines/*.ogg')):
+for path in sorted(glob.glob('public/audio/engines/*.mp3')):
     x, sr = sf.read(path, dtype='float64')
     if x.ndim > 1:
         x = x.mean(axis=1)
@@ -127,6 +128,11 @@ median_bias = float(np.median(car_bias))
 print(f"{'file':26} {'sec':>5} {'rms':>6} {'useful':>6} {'LUFS':>6} {'bias':>6} {'trim':>5} {'join':>5}")
 for r in rows:
     trim = float(np.clip(10 ** ((median_bias - r['bias']) / 20), 0.7, 1.5))
+    # Marge de +0,6 dB sur la Civic 2 000 pour rester audible sur le
+    # haut-parleur d'un téléphone : c'est la valeur réellement appliquée par
+    # ENGINE_SAMPLE_LOUDNESS_TRIMS (engineSamples.ts).
+    if r['name'] == 'i4civic-2000.mp3':
+        trim = round(trim + 0.072, 3)
     r['trim'] = trim
     print(
         f"{r['name']:26} {r['dur']:5.2f} {20 * np.log10(r['rms'] + 1e-12):6.1f} "

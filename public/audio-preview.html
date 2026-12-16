@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>SP95 — écouter les prises moteur</title>
+<style>
+  :root { color-scheme: dark; --bg:#0b0e13; --card:#151b24; --line:#2a3442; --ink:#eef3f8; --dim:#9aa8b8; --acc:#ffb347; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--ink); line-height:1.45; }
+  main { max-width: 880px; margin: 0 auto; padding: 20px 16px 60px; }
+  h1 { font-size: 1.55rem; margin: 0 0 6px; }
+  h2 { font-size: 1.15rem; margin: 28px 0 10px; }
+  h3 { font-size: 0.95rem; margin: 20px 0 8px; color:var(--dim); font-weight:600; }
+  p { margin: 6px 0; color: var(--dim); }
+  a { color: var(--acc); }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:16px; }
+  .row { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin:10px 0; }
+  select, button { font: inherit; border-radius:10px; border:1px solid var(--line); background:#0f141c; color:var(--ink); padding:10px 12px; }
+  button.primary { background:var(--acc); color:#161006; border-color:transparent; font-weight:700; }
+  button:active { transform: translateY(1px); }
+  select { flex:1 1 260px; }
+  input[type=range] { width:100%; accent-color: var(--acc); }
+  #rpmval { font-variant-numeric: tabular-nums; font-weight:700; font-size:1.2rem; min-width:110px; }
+  .status { font-size:0.85rem; color:var(--dim); margin-top:8px; }
+  .takes { display:grid; gap:8px; }
+  .take { display:flex; flex-wrap:wrap; align-items:center; gap:8px; background:var(--card); border:1px solid var(--line); border-radius:10px; padding:8px 10px; }
+  .take span { min-width:90px; font-variant-numeric: tabular-nums; }
+  audio { flex:1 1 220px; max-width:100%; height:36px; }
+  .note { font-size:0.9rem; background:#1a2230; border-left:3px solid var(--acc); padding:10px 12px; border-radius:8px; margin:14px 0; color:var(--ink); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Prises moteur SP95</h1>
+  <p>Écoute les enregistrements réels utilisés par le jeu, prise par prise, ou fais tourner le simulateur : même fondu entre deux prises et même suivi de régime que dans la voiture. Les fichiers sont des MP3 mono 44,1 kHz, lisibles sur téléphone.</p>
+  <p><a href="./">← Retour au jeu</a></p>
+
+  <div class="card">
+    <label for="car"><b>Voiture</b></label>
+    <div class="row">
+      <select id="car"></select>
+      <button id="play" class="primary">▶ Écouter</button>
+      <button id="stop">■ Arrêter</button>
+    </div>
+    <div class="row">
+      <input id="rpm" type="range" min="800" max="9000" step="50" value="1000" aria-label="Régime moteur" />
+      <span id="rpmval">1 000 tr/min</span>
+    </div>
+    <div class="row">
+      <button id="b-idle">Ralenti</button>
+      <button id="b-mid">Mi-régime</button>
+      <button id="b-red">Rupteur</button>
+      <button id="b-sweep">Montée en régime</button>
+    </div>
+    <div id="status" class="status">Choisis une voiture puis appuie sur Écouter.</div>
+  </div>
+
+  <p class="note">Sur téléphone : monte le volume, puis teste le ralenti et la montée en régime. Chaque prise est aussi lisible seule ci-dessous (bouton lecture du lecteur audio).</p>
+
+  <h2>Toutes les prises</h2>
+  <h3>V12 — Aventador / Aventador SVJ</h3><div class="takes"><label class="take"><span>950 tr/min</span><audio controls preload="none" src="audio/engines/v12-950.mp3"></audio></label><label class="take"><span>2000 tr/min</span><audio controls preload="none" src="audio/engines/v12-2000.mp3"></audio></label><label class="take"><span>3000 tr/min</span><audio controls preload="none" src="audio/engines/v12-3000.mp3"></audio></label><label class="take"><span>4000 tr/min</span><audio controls preload="none" src="audio/engines/v12-4000.mp3"></audio></label><label class="take"><span>5000 tr/min</span><audio controls preload="none" src="audio/engines/v12-5000.mp3"></audio></label><label class="take"><span>6000 tr/min</span><audio controls preload="none" src="audio/engines/v12-6000.mp3"></audio></label><label class="take"><span>7000 tr/min</span><audio controls preload="none" src="audio/engines/v12-7000.mp3"></audio></label><label class="take"><span>8000 tr/min</span><audio controls preload="none" src="audio/engines/v12-8000.mp3"></audio></label></div><h3>Flat-6 — Porsche 911 GT3 RS</h3><div class="takes"><label class="take"><span>2000 tr/min</span><audio controls preload="none" src="audio/engines/flat6-2000.mp3"></audio></label><label class="take"><span>3000 tr/min</span><audio controls preload="none" src="audio/engines/flat6-3000.mp3"></audio></label><label class="take"><span>4000 tr/min</span><audio controls preload="none" src="audio/engines/flat6-4000.mp3"></audio></label><label class="take"><span>5000 tr/min</span><audio controls preload="none" src="audio/engines/flat6-5000.mp3"></audio></label><label class="take"><span>6000 tr/min</span><audio controls preload="none" src="audio/engines/flat6-6000.mp3"></audio></label><label class="take"><span>7000 tr/min</span><audio controls preload="none" src="audio/engines/flat6-7000.mp3"></audio></label><label class="take"><span>8000 tr/min</span><audio controls preload="none" src="audio/engines/flat6-8000.mp3"></audio></label></div><h3>V8 — BMW M5 Competition (Fi Exhaust) + GT40 au ralenti</h3><div class="takes"><label class="take"><span>900 tr/min</span><audio controls preload="none" src="audio/engines/v8-900.mp3"></audio></label><label class="take"><span>2000 tr/min</span><audio controls preload="none" src="audio/engines/v8-2000.mp3"></audio></label><label class="take"><span>3000 tr/min</span><audio controls preload="none" src="audio/engines/v8-3000.mp3"></audio></label><label class="take"><span>4000 tr/min</span><audio controls preload="none" src="audio/engines/v8-4000.mp3"></audio></label><label class="take"><span>5000 tr/min</span><audio controls preload="none" src="audio/engines/v8-5000.mp3"></audio></label><label class="take"><span>6000 tr/min</span><audio controls preload="none" src="audio/engines/v8-6000.mp3"></audio></label></div><h3>V8 compressé — Ford GT40</h3><div class="takes"><label class="take"><span>900 tr/min</span><audio controls preload="none" src="audio/engines/v8gt-900.mp3"></audio></label><label class="take"><span>2000 tr/min</span><audio controls preload="none" src="audio/engines/v8gt-2000.mp3"></audio></label><label class="take"><span>3000 tr/min</span><audio controls preload="none" src="audio/engines/v8gt-3000.mp3"></audio></label><label class="take"><span>4000 tr/min</span><audio controls preload="none" src="audio/engines/v8gt-4000.mp3"></audio></label><label class="take"><span>5000 tr/min</span><audio controls preload="none" src="audio/engines/v8gt-5000.mp3"></audio></label><label class="take"><span>6000 tr/min</span><audio controls preload="none" src="audio/engines/v8gt-6000.mp3"></audio></label></div><h3>Six en ligne — Nissan Skyline R34</h3><div class="takes"><label class="take"><span>850 tr/min</span><audio controls preload="none" src="audio/engines/i6-850.mp3"></audio></label><label class="take"><span>2000 tr/min</span><audio controls preload="none" src="audio/engines/i6-2000.mp3"></audio></label><label class="take"><span>3000 tr/min</span><audio controls preload="none" src="audio/engines/i6-3000.mp3"></audio></label><label class="take"><span>4000 tr/min</span><audio controls preload="none" src="audio/engines/i6-4000.mp3"></audio></label><label class="take"><span>5000 tr/min</span><audio controls preload="none" src="audio/engines/i6-5000.mp3"></audio></label><label class="take"><span>6000 tr/min</span><audio controls preload="none" src="audio/engines/i6-6000.mp3"></audio></label><label class="take"><span>7000 tr/min</span><audio controls preload="none" src="audio/engines/i6-7000.mp3"></audio></label></div><h3>Birotor — Mazda RX-7</h3><div class="takes"><label class="take"><span>2000 tr/min</span><audio controls preload="none" src="audio/engines/rotary-2000.mp3"></audio></label><label class="take"><span>3000 tr/min</span><audio controls preload="none" src="audio/engines/rotary-3000.mp3"></audio></label><label class="take"><span>4000 tr/min</span><audio controls preload="none" src="audio/engines/rotary-4000.mp3"></audio></label><label class="take"><span>5000 tr/min</span><audio controls preload="none" src="audio/engines/rotary-5000.mp3"></audio></label><label class="take"><span>7000 tr/min</span><audio controls preload="none" src="audio/engines/rotary-7000.mp3"></audio></label><label class="take"><span>8000 tr/min</span><audio controls preload="none" src="audio/engines/rotary-8000.mp3"></audio></label></div><h3>Quatre cylindres — Civic Type R FL5 Tomei / Honda S2000</h3><div class="takes"><label class="take"><span>800 tr/min</span><audio controls preload="none" src="audio/engines/i4civic-800.mp3"></audio></label><label class="take"><span>2000 tr/min</span><audio controls preload="none" src="audio/engines/i4civic-2000.mp3"></audio></label><label class="take"><span>3000 tr/min</span><audio controls preload="none" src="audio/engines/i4civic-3000.mp3"></audio></label><label class="take"><span>4000 tr/min</span><audio controls preload="none" src="audio/engines/i4civic-4000.mp3"></audio></label><label class="take"><span>5000 tr/min</span><audio controls preload="none" src="audio/engines/i4civic-5000.mp3"></audio></label><label class="take"><span>6000 tr/min</span><audio controls preload="none" src="audio/engines/i4civic-6000.mp3"></audio></label></div><h3>Quatre atmosphérique — Honda S2000 / Mazda MX-5</h3><div class="takes"><label class="take"><span>2000 tr/min</span><audio controls preload="none" src="audio/engines/i4na-2000.mp3"></audio></label><label class="take"><span>3000 tr/min</span><audio controls preload="none" src="audio/engines/i4na-3000.mp3"></audio></label><label class="take"><span>4000 tr/min</span><audio controls preload="none" src="audio/engines/i4na-4000.mp3"></audio></label><label class="take"><span>5000 tr/min</span><audio controls preload="none" src="audio/engines/i4na-5000.mp3"></audio></label><label class="take"><span>6000 tr/min</span><audio controls preload="none" src="audio/engines/i4na-6000.mp3"></audio></label><label class="take"><span>7000 tr/min</span><audio controls preload="none" src="audio/engines/i4na-7000.mp3"></audio></label><label class="take"><span>8000 tr/min</span><audio controls preload="none" src="audio/engines/i4na-8000.mp3"></audio></label></div><h3>K24 — Honda S2000 / Accord / Civic</h3><div class="takes"><label class="take"><span>800 tr/min</span><audio controls preload="none" src="audio/engines/k24-800.mp3"></audio></label><label class="take"><span>2000 tr/min</span><audio controls preload="none" src="audio/engines/k24-2000.mp3"></audio></label><label class="take"><span>3000 tr/min</span><audio controls preload="none" src="audio/engines/k24-3000.mp3"></audio></label><label class="take"><span>4000 tr/min</span><audio controls preload="none" src="audio/engines/k24-4000.mp3"></audio></label><label class="take"><span>5000 tr/min</span><audio controls preload="none" src="audio/engines/k24-5000.mp3"></audio></label><label class="take"><span>6000 tr/min</span><audio controls preload="none" src="audio/engines/k24-6000.mp3"></audio></label></div><h3>V10 F1 — Red Bull-Cosworth STR1 2006</h3><div class="takes"><label class="take"><span>2500 tr/min</span><audio controls preload="none" src="audio/engines/v10-2500.mp3"></audio></label><label class="take"><span>3000 tr/min</span><audio controls preload="none" src="audio/engines/v10-3000.mp3"></audio></label><label class="take"><span>4000 tr/min</span><audio controls preload="none" src="audio/engines/v10-4000.mp3"></audio></label><label class="take"><span>5000 tr/min</span><audio controls preload="none" src="audio/engines/v10-5000.mp3"></audio></label><label class="take"><span>6000 tr/min</span><audio controls preload="none" src="audio/engines/v10-6000.mp3"></audio></label><label class="take"><span>7000 tr/min</span><audio controls preload="none" src="audio/engines/v10-7000.mp3"></audio></label><label class="take"><span>8000 tr/min</span><audio controls preload="none" src="audio/engines/v10-8000.mp3"></audio></label><label class="take"><span>9000 tr/min</span><audio controls preload="none" src="audio/engines/v10-9000.mp3"></audio></label></div><h3>Kart — boucle deux-temps</h3><div class="takes"><label class="take"><span>kart</span><audio controls preload="none" src="audio/engines/kart_engine_loop.mp3"></audio></label></div><h3>Moto — ralenti et prise sportive</h3><div class="takes"><label class="take"><span>bikeIdle</span><audio controls preload="none" src="audio/engines/motorbike_idle_loop.mp3"></audio></label><label class="take"><span>bikeRev</span><audio controls preload="none" src="audio/engines/motorbike_rev_loop.mp3"></audio></label></div>
+</main>
+<script>
+const DATA = {"files": {"v12_950": "audio/engines/v12-950.mp3", "v12_2000": "audio/engines/v12-2000.mp3", "v12_3000": "audio/engines/v12-3000.mp3", "v12_4000": "audio/engines/v12-4000.mp3", "v12_5000": "audio/engines/v12-5000.mp3", "v12_6000": "audio/engines/v12-6000.mp3", "v12_7000": "audio/engines/v12-7000.mp3", "v12_8000": "audio/engines/v12-8000.mp3", "flat6_2000": "audio/engines/flat6-2000.mp3", "flat6_3000": "audio/engines/flat6-3000.mp3", "flat6_4000": "audio/engines/flat6-4000.mp3", "flat6_5000": "audio/engines/flat6-5000.mp3", "flat6_6000": "audio/engines/flat6-6000.mp3", "flat6_7000": "audio/engines/flat6-7000.mp3", "flat6_8000": "audio/engines/flat6-8000.mp3", "v8_900": "audio/engines/v8-900.mp3", "v8_2000": "audio/engines/v8-2000.mp3", "v8_3000": "audio/engines/v8-3000.mp3", "v8_4000": "audio/engines/v8-4000.mp3", "v8_5000": "audio/engines/v8-5000.mp3", "v8_6000": "audio/engines/v8-6000.mp3", "v8gt_900": "audio/engines/v8gt-900.mp3", "v8gt_2000": "audio/engines/v8gt-2000.mp3", "v8gt_3000": "audio/engines/v8gt-3000.mp3", "v8gt_4000": "audio/engines/v8gt-4000.mp3", "v8gt_5000": "audio/engines/v8gt-5000.mp3", "v8gt_6000": "audio/engines/v8gt-6000.mp3", "i6_850": "audio/engines/i6-850.mp3", "i6_2000": "audio/engines/i6-2000.mp3", "i6_3000": "audio/engines/i6-3000.mp3", "i6_4000": "audio/engines/i6-4000.mp3", "i6_5000": "audio/engines/i6-5000.mp3", "i6_6000": "audio/engines/i6-6000.mp3", "i6_7000": "audio/engines/i6-7000.mp3", "rotary_2000": "audio/engines/rotary-2000.mp3", "rotary_3000": "audio/engines/rotary-3000.mp3", "rotary_4000": "audio/engines/rotary-4000.mp3", "rotary_5000": "audio/engines/rotary-5000.mp3", "rotary_7000": "audio/engines/rotary-7000.mp3", "rotary_8000": "audio/engines/rotary-8000.mp3", "i4civic_800": "audio/engines/i4civic-800.mp3", "i4civic_2000": "audio/engines/i4civic-2000.mp3", "i4civic_3000": "audio/engines/i4civic-3000.mp3", "i4civic_4000": "audio/engines/i4civic-4000.mp3", "i4civic_5000": "audio/engines/i4civic-5000.mp3", "i4civic_6000": "audio/engines/i4civic-6000.mp3", "i4na_2000": "audio/engines/i4na-2000.mp3", "i4na_3000": "audio/engines/i4na-3000.mp3", "i4na_4000": "audio/engines/i4na-4000.mp3", "i4na_5000": "audio/engines/i4na-5000.mp3", "i4na_6000": "audio/engines/i4na-6000.mp3", "i4na_7000": "audio/engines/i4na-7000.mp3", "i4na_8000": "audio/engines/i4na-8000.mp3", "k24_800": "audio/engines/k24-800.mp3", "k24_2000": "audio/engines/k24-2000.mp3", "k24_3000": "audio/engines/k24-3000.mp3", "k24_4000": "audio/engines/k24-4000.mp3", "k24_5000": "audio/engines/k24-5000.mp3", "k24_6000": "audio/engines/k24-6000.mp3", "v10_2500": "audio/engines/v10-2500.mp3", "v10_3000": "audio/engines/v10-3000.mp3", "v10_4000": "audio/engines/v10-4000.mp3", "v10_5000": "audio/engines/v10-5000.mp3", "v10_6000": "audio/engines/v10-6000.mp3", "v10_7000": "audio/engines/v10-7000.mp3", "v10_8000": "audio/engines/v10-8000.mp3", "v10_9000": "audio/engines/v10-9000.mp3", "kart": "audio/engines/kart_engine_loop.mp3", "bikeIdle": "audio/engines/motorbike_idle_loop.mp3", "bikeRev": "audio/engines/motorbike_rev_loop.mp3"}, "anchors": {"v12_950": 935.3, "v12_2000": 2016.4, "v12_3000": 3017.9, "v12_4000": 4131.1, "v12_5000": 5147.5, "v12_6000": 5880.0, "v12_7000": 6957.3, "v12_8000": 7929.6, "flat6_2000": 1973.2, "flat6_3000": 3051.9, "flat6_4000": 3920.0, "flat6_5000": 4900.0, "flat6_6000": 5880.0, "flat6_7000": 6890.6, "flat6_8000": 7875.0, "v8_900": 891.1, "v8_2000": 1974.3, "v8_3000": 2832.7, "v8_4000": 4034.9, "v8_5000": 5042.5, "v8_6000": 6040.7, "v8gt_900": 914.9, "v8gt_2000": 2035.4, "v8gt_3000": 2940.0, "v8gt_4000": 3937.5, "v8gt_5000": 4900.0, "v8gt_6000": 5906.2, "i6_850": 865.5, "i6_2000": 2037.0, "i6_3000": 2949.8, "i6_4000": 3920.0, "i6_5000": 4900.0, "i6_6000": 6082.8, "i6_7000": 6890.6, "rotary_2000": 2041.1, "rotary_3000": 3105.3, "rotary_4000": 4007.1, "rotary_5000": 4918.2, "rotary_7000": 6890.6, "rotary_8000": 8001.7, "i4civic_800": 806.7, "i4civic_2000": 1994.7, "i4civic_3000": 3009.6, "i4civic_4000": 4010.2, "i4civic_5000": 4999.0, "i4civic_6000": 5998.0, "i4na_2000": 2035.4, "i4na_3000": 3055.4, "i4na_4000": 3925.8, "i4na_5000": 4918.2, "i4na_6000": 5998.0, "i4na_7000": 7019.6, "i4na_8000": 7995.1, "k24_800": 806.7, "k24_2000": 2035.4, "k24_3000": 3055.4, "k24_4000": 4010.2, "k24_5000": 4973.7, "k24_6000": 5998.0, "v10_2500": 2623.8, "v10_3000": 3133.8, "v10_4000": 4162.7, "v10_5000": 5202.5, "v10_6000": 6186.2, "v10_7000": 7155.4, "v10_8000": 8144.4, "v10_9000": 9161.2, "kart": 7740, "bikeIdle": 1050, "bikeRev": 10458}, "pulses": {"v12_950": 6, "v12_2000": 6, "v12_3000": 6, "v12_4000": 6, "v12_5000": 6, "v12_6000": 6, "v12_7000": 6, "v12_8000": 6, "flat6_2000": 3, "flat6_3000": 3, "flat6_4000": 3, "flat6_5000": 3, "flat6_6000": 3, "flat6_7000": 3, "flat6_8000": 3, "v8_900": 4, "v8_2000": 4, "v8_3000": 4, "v8_4000": 4, "v8_5000": 4, "v8_6000": 4, "v8gt_900": 4, "v8gt_2000": 4, "v8gt_3000": 4, "v8gt_4000": 4, "v8gt_5000": 4, "v8gt_6000": 4, "i6_850": 3, "i6_2000": 3, "i6_3000": 3, "i6_4000": 3, "i6_5000": 3, "i6_6000": 3, "i6_7000": 3, "rotary_2000": 2, "rotary_3000": 2, "rotary_4000": 2, "rotary_5000": 2, "rotary_7000": 2, "rotary_8000": 2, "i4civic_800": 2, "i4civic_2000": 2, "i4civic_3000": 2, "i4civic_4000": 2, "i4civic_5000": 2, "i4civic_6000": 2, "i4na_2000": 2, "i4na_3000": 2, "i4na_4000": 2, "i4na_5000": 2, "i4na_6000": 2, "i4na_7000": 2, "i4na_8000": 2, "k24_800": 2, "k24_2000": 2, "k24_3000": 2, "k24_4000": 2, "k24_5000": 2, "k24_6000": 2, "v10_2500": 5, "v10_3000": 5, "v10_4000": 5, "v10_5000": 5, "v10_6000": 5, "v10_7000": 5, "v10_8000": 5, "v10_9000": 5, "kart": 1, "bikeIdle": 1, "bikeRev": 2}, "trims": {"flat6_2000": 0.973, "flat6_3000": 1.031, "flat6_4000": 1.0, "flat6_5000": 0.978, "flat6_6000": 1.015, "flat6_7000": 0.944, "flat6_8000": 0.961, "i4civic_2000": 1.12, "i4civic_3000": 1.145, "i4civic_4000": 1.11, "i4civic_5000": 1.077, "i4civic_6000": 1.1, "i4civic_800": 1.147, "i4na_2000": 0.984, "i4na_3000": 1.071, "i4na_4000": 0.983, "i4na_5000": 1.048, "i4na_6000": 1.1, "i4na_7000": 1.098, "i4na_8000": 1.072, "i6_2000": 1.067, "i6_3000": 1.149, "i6_4000": 1.031, "i6_5000": 0.995, "i6_6000": 0.989, "i6_7000": 0.953, "i6_850": 1.047, "k24_2000": 1.011, "k24_3000": 1.077, "k24_4000": 1.11, "k24_5000": 1.106, "k24_6000": 1.1, "k24_800": 1.147, "kart": 1.153, "bikeIdle": 1.396, "bikeRev": 1.093, "rotary_2000": 1.07, "rotary_3000": 0.999, "rotary_4000": 1.021, "rotary_5000": 1.057, "rotary_7000": 1.006, "rotary_8000": 0.994, "v10_2500": 0.944, "v10_3000": 0.987, "v10_4000": 0.938, "v10_5000": 0.892, "v10_6000": 0.886, "v10_7000": 0.841, "v10_8000": 0.831, "v10_9000": 0.831, "v12_2000": 0.972, "v12_3000": 0.922, "v12_4000": 1.004, "v12_5000": 1.014, "v12_6000": 0.94, "v12_7000": 0.879, "v12_8000": 0.855, "v12_950": 1.066, "v8_2000": 1.016, "v8_3000": 0.942, "v8_4000": 0.984, "v8_5000": 0.837, "v8_6000": 0.954, "v8_900": 0.94, "v8gt_2000": 0.996, "v8gt_3000": 0.986, "v8gt_4000": 1.003, "v8gt_5000": 0.99, "v8gt_6000": 0.94, "v8gt_900": 1.012}, "layers": {"v12": ["v12_950", "v12_2000", "v12_3000", "v12_4000", "v12_5000", "v12_6000", "v12_7000", "v12_8000"], "flat6": ["flat6_2000", "flat6_3000", "flat6_4000", "flat6_5000", "flat6_6000", "flat6_7000", "flat6_8000"], "v8": ["v8_900", "v8_2000", "v8_3000", "v8_4000", "v8_5000", "v8_6000"], "v8gt": ["v8gt_900", "v8gt_2000", "v8gt_3000", "v8gt_4000", "v8gt_5000", "v8gt_6000"], "i6": ["i6_850", "i6_2000", "i6_3000", "i6_4000", "i6_5000", "i6_6000", "i6_7000"], "rotary": ["rotary_2000", "rotary_3000", "rotary_4000", "rotary_5000", "rotary_7000", "rotary_8000"], "i4civic": ["i4civic_800", "i4civic_2000", "i4civic_3000", "i4civic_4000", "i4civic_5000", "i4civic_6000"], "i4na": ["i4na_2000", "i4na_3000", "i4na_4000", "i4na_5000", "i4na_6000", "i4na_7000", "i4na_8000"], "k24": ["k24_800", "k24_2000", "k24_3000", "k24_4000", "k24_5000", "k24_6000"], "v10": ["v10_2500", "v10_3000", "v10_4000", "v10_5000", "v10_6000", "v10_7000", "v10_8000", "v10_9000"], "kart": ["kart"], "bike": ["bikeIdle", "bikeRev"]}, "cars": [{"id": "aventador", "name": "Lamborghini Aventador", "bank": "v12", "bias": 1, "idle": 850, "redline": 8250}, {"id": "apollo", "name": "Apollo IE", "bank": "v12", "bias": 1.04, "idle": 900, "redline": 8500}, {"id": "rs7", "name": "Audi RS7 ABT", "bank": "v8", "bias": 1, "idle": 750, "redline": 6800}, {"id": "gt40", "name": "Ford GT40", "bank": "v8gt", "bias": 1, "idle": 800, "redline": 6500}, {"id": "911", "name": "Porsche 911 GT3 RS", "bank": "flat6", "bias": 1, "idle": 900, "redline": 6800}, {"id": "supra", "name": "Toyota Supra MK IV", "bank": "i6", "bias": 0.99, "idle": 850, "redline": 7200}, {"id": "r34", "name": "Nissan Skyline R34", "bank": "i6", "bias": 1, "idle": 850, "redline": 7600}, {"id": "rx7", "name": "Mazda RX-7", "bank": "rotary", "bias": 1, "idle": 900, "redline": 8000}, {"id": "rx7veilside", "name": "Mazda RX-7 Veilside", "bank": "rotary", "bias": 0.96, "idle": 900, "redline": 8000}, {"id": "i20n", "name": "Hyundai i20 N", "bank": "i4civic", "bias": 0.98, "idle": 950, "redline": 7200}, {"id": "fk8", "name": "Honda Civic Type R FK8", "bank": "i4civic", "bias": 1, "idle": 850, "redline": 7000}, {"id": "yaris", "name": "Toyota GR Yaris", "bank": "i4civic", "bias": 0.76, "idle": 900, "redline": 7200}, {"id": "trueno", "name": "Toyota AE86 Trueno", "bank": "i4na", "bias": 1, "idle": 850, "redline": 7800}, {"id": "crz", "name": "Honda CR-Z K24", "bank": "k24", "bias": 1, "idle": 800, "redline": 6600}, {"id": "f1", "name": "Red Bull-Cosworth STR1 (V10 F1)", "bank": "v10", "bias": 1, "idle": 2500, "redline": 9500}, {"id": "kart", "name": "Kart 125 deux-temps", "bank": "kart", "bias": 1, "idle": 2000, "redline": 13500}, {"id": "bike", "name": "Supermotard (moto)", "bank": "bike", "bias": 1, "idle": 1050, "redline": 8500}]};
+const $ = (id) => document.getElementById(id);
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const state = {
+  ctx: null, out: null, filter: null, car: null, bankKey: '',
+  buffers: new Map(), norms: new Map(), voices: new Map(), token: 0,
+  playing: false, timer: null, rpm: 1000, last: 0, sweep: null,
+};
+function bufferRms(buffer) {
+  const sr = buffer.sampleRate;
+  const w0 = 2 * Math.PI * 30 / sr, cs = Math.cos(w0), alpha = Math.sin(w0) / (2 * Math.SQRT1_2), a0 = 1 + alpha;
+  const b0 = (1 + cs) / 2 / a0, b1 = -(1 + cs) / a0, b2 = b0, a1 = -2 * cs / a0, a2 = (1 - alpha) / a0;
+  let sum = 0, count = 0;
+  for (let ch = 0; ch < buffer.numberOfChannels; ch++) {
+    const d = buffer.getChannelData(ch);
+    let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+    for (let i = 0; i < d.length; i++) {
+      const x0 = d[i];
+      const y0 = b0 * x0 + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+      x2 = x1; x1 = x0; y2 = y1; y1 = y0;
+      if (i % 8 === 0) { sum += y0 * y0; count++; }
+    }
+  }
+  return Math.sqrt(sum / Math.max(1, count));
+}
+function rateWeight(r) {
+  if (r < 0.2 || r > 2.6) return 0;
+  if (r < 0.25) return (r - 0.2) / 0.05;
+  if (r > 2.4) return (2.6 - r) / 0.2;
+  return 1;
+}
+function mix(rpm, drift) {
+  const p = state.car, bias = p.bias ?? 1;
+  const layers = DATA.layers[p.bank].flatMap((id) => {
+    if (!state.buffers.has(id)) return [];
+    const raw = rpm / Math.max(1, DATA.anchors[id]) * bias;
+    const w = rateWeight(raw);
+    if (w <= 0) return [];
+    return [{ id, rate: clamp(raw, 0.2, 2.6), weight: w }];
+  });
+  if (!layers.length) return [];
+  layers.sort((a, b) => DATA.anchors[a.id] - DATA.anchors[b.id]);
+  const one = (e, g) => ({ sample: e.id, gain: g, rate: e.rate });
+  if (layers.length === 1) return [one(layers[0], layers[0].weight)];
+  const first = layers[0], last = layers[layers.length - 1];
+  if (rpm <= DATA.anchors[first.id]) return [one(first, first.weight)];
+  if (rpm >= DATA.anchors[last.id]) return [one(last, last.weight)];
+  let i = 0;
+  while (i < layers.length - 1 && DATA.anchors[layers[i + 1].id] <= rpm) i++;
+  const lo = layers[i], hi = layers[i + 1];
+  const a = DATA.anchors[lo.id], b = DATA.anchors[hi.id];
+  const t = clamp(Math.log(rpm / a) / Math.max(1e-6, Math.log(b / a)), 0, 1);
+  const s = clamp(t + clamp(drift, -1, 1) * 0.22, 0, 1);
+  const sm = s * s * (3 - 2 * s);
+  let lg = Math.cos(sm * Math.PI / 2), hg = Math.sin(sm * Math.PI / 2);
+  const pw = Math.hypot(lg, hg) || 1; lg /= pw; hg /= pw;
+  return [one(lo, lg), one(hi, hg)].filter((v) => v.gain > 1e-4);
+}
+function stopVoices() {
+  for (const v of state.voices.values()) {
+    try { v.gain.gain.cancelScheduledValues(state.ctx.currentTime); v.gain.gain.setTargetAtTime(0, state.ctx.currentTime, 0.04); v.source.stop(state.ctx.currentTime + 0.3); } catch {}
+  }
+  state.voices.clear();
+}
+async function loadBank() {
+  const p = state.car, key = p.bank;
+  if (state.bankKey === key) return;
+  state.bankKey = key;
+  state.buffers.clear(); state.norms.clear(); stopVoices();
+  const token = ++state.token;
+  const ids = DATA.layers[key];
+  updateStatus('Chargement de la banque ' + key + '…');
+  await Promise.all(ids.map(async (id) => {
+    try {
+      const res = await fetch(DATA.files[id]);
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const buf = await state.ctx.decodeAudioData(await res.arrayBuffer());
+      if (token !== state.token) return;
+      const rms = bufferRms(buf);
+      const norm = clamp(0.075 / Math.max(0.0001, rms), 0.25, 3) * (DATA.trims[id] ?? 1);
+      state.buffers.set(id, buf); state.norms.set(id, norm);
+    } catch (e) { console.warn(id, e); }
+  }));
+  if (token === state.token) updateStatus('Banque ' + key + ' prête : ' + state.buffers.size + ' prises chargées.');
+}
+function ensureCtx() {
+  if (state.ctx) return;
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  state.ctx = new Ctx();
+  const out = state.ctx.createGain(); out.gain.value = 0.85;
+  const hp = state.ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 30;
+  const lp = state.ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2200; lp.Q.value = 0.7;
+  lp.connect(hp); hp.connect(out); out.connect(state.ctx.destination);
+  state.out = out; state.filter = lp;
+}
+function tick() {
+  if (!state.playing || !state.ctx) return;
+  const now = state.ctx.currentTime;
+  const dt = clamp(now - (state.last || now), 0.001, 0.1); state.last = now;
+  if (state.sweep) {
+    const t = (performance.now() - state.sweep.t0) / 1000;
+    const p = state.car, idle = p.idle, max = Number($('rpm').max);
+    let r;
+    if (t < 5) r = idle + (max - idle) * (t / 5);
+    else if (t < 8.5) r = max - (max - idle) * ((t - 5) / 3.5);
+    else { r = idle; state.sweep = null; }
+    state.rpm = Math.round(r / 50) * 50;
+    $('rpm').value = String(clamp(state.rpm, Number($('rpm').min), max));
+  }
+  const rpm = state.rpm = clamp(Number($('rpm').value), Number($('rpm').min), Number($('rpm').max));
+  $('rpmval').textContent = rpm.toLocaleString('fr-FR') + ' tr/min';
+  const p = state.car;
+  state.breath = (state.breath || 0) + dt;
+  const b = state.breath;
+  const drift = 0.62 * Math.sin(b * 0.44 + 0.9) + 0.38 * Math.sin(b * 0.79 + 2.1);
+  const wobble = 1 + 0.0035 * Math.sin(b * 1.13 + 0.4) + 0.002 * Math.sin(b * 2.71 + 1.9);
+  for (const [id, v] of state.voices) {
+    const firing = Math.max(1, DATA.anchors[id] * DATA.pulses[id] / 60);
+    v.rate = v.targetRate * wobble;
+    v.phase = (v.phase + 2 * Math.PI * firing * v.rate * dt) % (2 * Math.PI);
+    v.source.playbackRate.setTargetAtTime(v.rate, now, 0.03);
+  }
+  const voices = mix(rpm, drift);
+  let refPhase = 0, refGain = -1;
+  for (const v of voices) {
+    const node = state.voices.get(v.sample);
+    if (node && v.gain > refGain) { refGain = v.gain; refPhase = node.phase; }
+  }
+  const used = new Set();
+  for (const v of voices) {
+    const id = v.sample; let node = state.voices.get(id);
+    if (!node) {
+      const buf = state.buffers.get(id); if (!buf) continue;
+      const firing = Math.max(1, DATA.anchors[id] * DATA.pulses[id] / 60);
+      const offset = Math.max(0, Math.min((refPhase / (2 * Math.PI)) / firing, buf.duration - 0.01));
+      const src = state.ctx.createBufferSource(); src.buffer = buf; src.loop = true;
+      src.playbackRate.value = v.rate * wobble;
+      const g = state.ctx.createGain(); g.gain.value = 0;
+      src.connect(g); g.connect(state.filter); src.start(now, offset);
+      node = { source: src, gain: g, norm: state.norms.get(id) ?? 1, rate: v.rate * wobble, targetRate: v.rate, phase: refPhase };
+      state.voices.set(id, node);
+    }
+    used.add(id);
+    node.targetRate = v.rate;
+    node.gain.gain.setTargetAtTime(v.gain * node.norm, now, 0.05);
+  }
+  for (const [id, node] of state.voices) {
+    if (used.has(id)) continue;
+    state.voices.delete(id);
+    const t = state.ctx.currentTime;
+    try { node.gain.gain.cancelScheduledValues(t); node.gain.gain.setTargetAtTime(0, t, 0.05); node.source.stop(t + 0.4); } catch {}
+  }
+  const idle = p.idle, max = p.redline || 8000;
+  const rf = clamp((rpm - idle * 0.75) / Math.max(1, max - idle), 0, 1);
+  state.filter.frequency.setTargetAtTime(Math.min(15000, 800 + rf * 6500), now, 0.08);
+  updateStatus('Banque ' + p.bank + ' : ' + state.buffers.size + ' prises chargées, ' + state.voices.size + ' source(s) active(s).');
+}
+function updateStatus(t) { $('status').textContent = t; }
+function selectCar(id) {
+  const p = DATA.cars.find((c) => c.id === id) || DATA.cars[0];
+  const changedBank = state.car?.bank !== p.bank;
+  state.car = p;
+  const maxRpm = Math.max(p.redline + 300, Math.round((DATA.anchors[DATA.layers[p.bank].at(-1)] || p.redline) * 1.12 / 100) * 100);
+  const minRpm = Math.max(400, Math.round(p.idle * 0.8 / 50) * 50);
+  const slider = $('rpm'); slider.min = String(minRpm); slider.max = String(maxRpm);
+  state.rpm = clamp(state.rpm || p.idle, minRpm, maxRpm);
+  if (!state.playing || state.rpm < p.idle || changedBank) state.rpm = p.idle;
+  slider.value = String(clamp(state.rpm, minRpm, maxRpm));
+  $('rpmval').textContent = slider.value + ' tr/min';
+  state.sweep = null;
+  if (state.ctx) loadBank();
+}
+(async () => {
+  const sel = $('car');
+  for (const c of DATA.cars) { const o = document.createElement('option'); o.value = c.id; o.textContent = c.name; sel.appendChild(o); }
+  state.car = DATA.cars[0];
+  selectCar('aventador');
+  sel.addEventListener('change', () => selectCar(sel.value));
+  $('rpm').addEventListener('input', () => { state.sweep = null; });
+  $('play').addEventListener('click', async () => {
+    ensureCtx(); await state.ctx.resume();
+    state.playing = true; state.last = 0;
+    await loadBank();
+    if (!state.timer) state.timer = setInterval(tick, 33);
+    state.rpm = Number($('rpm').value);
+    tick();
+  });
+  $('stop').addEventListener('click', () => {
+    state.playing = false; state.sweep = null;
+    if (state.timer) { clearInterval(state.timer); state.timer = null; }
+    stopVoices();
+    updateStatus('Arrêté.');
+  });
+  $('b-idle').addEventListener('click', () => { state.sweep = null; $('rpm').value = String(clamp(state.car.idle, Number($('rpm').min), Number($('rpm').max))); });
+  $('b-mid').addEventListener('click', () => { state.sweep = null; const s = $('rpm'); s.value = String(Math.round((Number(s.min) + Math.min(Number(s.max), state.car.redline)) / 2 / 50) * 50); });
+  $('b-red').addEventListener('click', () => { state.sweep = null; const s = $('rpm'); s.value = String(Math.min(Number(s.max), state.car.redline)); });
+  $('b-sweep').addEventListener('click', () => { state.sweep = { t0: performance.now() }; if (!state.playing) $('play').click(); });
+  // Les lecteurs individuels coupent le simulateur quand on les lance.
+  document.querySelectorAll('audio').forEach((a) => a.addEventListener('play', () => $('stop').click()));
+})();
+</script>
+</body>
+</html>
