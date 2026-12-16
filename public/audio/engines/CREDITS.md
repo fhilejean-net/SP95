@@ -23,7 +23,7 @@ de 7 Hz qui s'entend comme une boucle). À ce régime, les prises de 5 000 et
 (0,16 s) est gardé, faute de prise plus proche : c'est le fondu lent du moteur,
 côté code, qui l'empêche de tomber toujours au même moment.
 
-Douze prises contenaient aussi autre chose que le moteur : une voix derrière la
+Seize prises contenaient aussi autre chose que le moteur : une voix derrière la
 caméra, une portière, une autre voiture. Ces passages ne sont pas synchrones du
 cycle d'allumage, donc ils restent entiers dans le résidu du signal et
 s'entendent une fois par boucle — c'est la voix qu'on entendait dans le V8 bas
@@ -31,13 +31,14 @@ régime. `scripts/remove-foreign-sound.py` mesure ce résidu dans la bande
 400-3 500 Hz, trame par trame, et remplace les passages trop forts par un
 passage continu de la même prise, décalé d'un nombre entier de cycles, avec la
 dynamique du passage remplacé et un fondu de trois tours. Un donneur qui
-contient déjà un claquement est écarté : le pic aigu de la prise est mesuré
-avant et après, et le fichier n'est réécrit que si le résidu baisse sans que le
-pic monte. Quand aucun donneur ne passe sans claquer, la prise est coupée sur sa
-partie propre, en cycles entiers, avec un raccord de boucle fondu : le V8 900
-est ainsi passé de 1,70 à 0,77 s. Le V8 2 000, dont la voix occupe la moitié du
-fichier, est resté tel quel, faute de passage propre assez long pour le
-remplacer sans claquement.
+dépasse le pic aigu de la prise de plus de 10 % ou qui creuse un trou est
+écarté. Le fichier n'est réécrit que si la mesure du fichier encodé montre
+moins de résidu sans que le pic aigu monte, et une seconde exécution ne change
+plus rien. Quand aucun donneur ne passe sans claquer, la prise est coupée sur sa
+partie propre, en cycles entiers, avec un raccord de boucle fondu : le V12
+7 000 passe de 0,91 à 0,80 s et le V8 6 000 de 0,54 à 0,41 s. Les deux prises V8
+basses (900 et 2 000), qui portent le ralenti de la GT40, gardent leur longueur
+et ne gardent plus la voix.
 
 Le niveau de chaque prise est égalisé sur sa **sonie mesurée** (LUFS, BS.1770)
 après le passe-haut à 30 Hz de la lecture, pas sur son seul RMS : le ralenti

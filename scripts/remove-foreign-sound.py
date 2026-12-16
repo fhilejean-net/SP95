@@ -13,14 +13,15 @@ décalé d'un nombre entier de cycles et pris dans sa partie la plus propre. La
 phase du fondamental ne bouge pas, la dynamique du passage remplacé est
 transférée au donneur et le fondu dure trois tours de moteur. Un donneur qui
 contient déjà un claquement est écarté : le pic aigu de la prise est mesuré
-avant et après, et toute copie qui l'augmente est abandonnée.
+avant et après, et toute copie qui le dépasse de plus de 10 % est abandonnée.
 
 Quand aucun donneur ne passe sans claquer, la prise est coupée sur sa partie
-propre, en cycles entiers, avec un raccord de boucle fondu. La coupe retenue est
-la plus longue dont le raccord reste sous les pulses du moteur.
+propre, en cycles entiers, depuis le début, avec un raccord de boucle fondu. La
+coupe retenue est la plus longue dont le raccord ne dépasse pas les pulses
+aigus du moteur conservé.
 
-Le fichier n'est réécrit que si les deux mesures s'améliorent : moins de résidu
-et pas plus de pic aigu. La période d'allumage est réestimée après chaque
+Le fichier n'est réécrit que si le résidu baisse sans que le pic aigu monte (au
+delà de 25 % ou 0,002). La période d'allumage est réestimée après chaque
 retouche, et la vérification porte sur le signal livré, pas sur l'original.
 
 Usage :
@@ -28,6 +29,7 @@ Usage :
     python3 scripts/remove-foreign-sound.py
 """
 import glob
+import io
 import os
 import sys
 
@@ -43,6 +45,7 @@ FRAME = 0.046      # trame d'analyse, en secondes
 BAND = (400.0, 3500.0)  # bande où vivent les voix
 BLOCK = 1.5        # s : bloc de repliement du cycle
 PASSES = 6
+ROUNDS = 2         # tours de correction, le second compense l'encodage OGG
 CANDIDATES = 6     # donneurs essayés avant d'abandonner une plage
 
 
@@ -106,22 +109,37 @@ def foreign_level(x, sr, period):
 
 
 def clip_profile(x, sr, win=0.005):
-    """Énergie aiguë (8 kHz) par trame courte : un claquement sort ici."""
+    """Énergie aiguë (8 kHz) par trame courte : un claquement sort ici.
+
+    Le filtre démarre sur un miroir de la première trame, retiré ensuite : sans
+    cela son transitoire de départ gonfle la première trame et fausse le pic.
+    """
     b, a = signal.butter(4, 8000 / (sr / 2), btype='highpass')
-    y = signal.lfilter(b, a, x)
     w = max(1, int(win * sr))
+    pad = x[:w][::-1]
+    y = signal.lfilter(b, a, np.concatenate([pad, x]))[len(pad):]
     n = len(y) // w
     if n == 0:
         return np.zeros(0), w
     return np.sqrt((y[: n * w].reshape(n, w) ** 2).mean(axis=1)), w
 
 
-def click_level(x, sr):
-    """Pic aigu de la prise, rapporté à sa médiane."""
+def hf_peak(x, sr):
+    """Pic aigu de la prise, en valeur absolue."""
     profile, _w = clip_profile(x, sr)
-    if profile.size == 0:
-        return 0.0
-    return float(profile.max() / (np.median(profile) + 1e-12))
+    return float(profile.max()) if profile.size else 0.0
+
+
+def measure(x, sr):
+    """Les indicateurs d'une prise, mesurés avec sa propre période."""
+    period = firing_period(x, sr)
+    level, _win, _hop = foreign_level(x, sr, period)
+    return {
+        'period': period,
+        'share': float(np.mean(level > THRESHOLD)) if level.size else 0.0,
+        'peak': float(level.max()) if level.size else 0.0,
+        'hf': hf_peak(x, sr),
+    }
 
 
 def spans_of(level, hop, win, length, sr):
@@ -222,7 +240,9 @@ def transfer_envelope(donor, reference, sr):
     """
     env_d = smoothed_rms(donor, sr)
     env_r = smoothed_rms(reference, sr)
-    gain = np.clip(env_r / np.maximum(env_d, 1e-9), 0.35, 3.0)
+    # Le gain suit les marches de niveau, pas les creux : un passage remplacé
+    # qui contient une pause (la voix respire) ne doit pas creuser un trou.
+    gain = np.clip(env_r / np.maximum(env_d, 1e-9), 0.7, 2.0)
     w = max(1, int(0.030 * sr))
     padded = np.concatenate([np.full(w, gain[0]), gain, np.full(w, gain[-1])])
     gain = np.convolve(padded, np.ones(w) / w, mode='same')[w:w + len(donor)]
@@ -275,66 +295,95 @@ def apply_donor(x, span, at, period, sr):
     return out
 
 
-def fill_span(x, span, period, runs, sr, replaced):
+def fill_span(x, span, period, runs, sr):
     """Remplit une plage par un passage continu de la prise, si c'est sans clic."""
     start, end = span
     edge = edge_length(end - start, period, sr)
     before = x[max(0, start - 6 * edge):start]
     after = x[end:min(len(x), end + 6 * edge)]
     target = rms(np.concatenate([before, after])) if len(before) + len(after) else rms(x)
-    if target <= 0:
+    if target <= 0 or not runs:
         return False
-    # Les plages déjà remplies sortent du donneur, mais seulement la partie qui
-    # les recouvre : jeter la plage entière pour 20 ms de chevauchement privait
-    # la prise de son meilleur passage.
-    pool = []
-    for a, b in runs:
-        pieces = [(a, b)]
-        for s, e in replaced:
-            again = []
-            for x0, x1 in pieces:
-                if e <= x0 or s >= x1:
-                    again.append((x0, x1))
-                    continue
-                if x0 < s:
-                    again.append((x0, s))
-                if e < x1:
-                    again.append((e, x1))
-            pieces = again
-        pool.extend((x0, x1) for x0, x1 in pieces if x1 - x0 >= 4 * period)
-    pool.sort(key=lambda run: run[1] - run[0], reverse=True)
-    if not pool:
-        pool = runs
-    if not pool:
-        return False
-    budget = click_level(x, sr) * 1.15 + 0.3
-    for _score, at in candidates(x, span, period, pool, sr, target):
+    # Le plafond est en valeur absolue : un rapport à la médiane de la prise
+    # bouge quand le corps de la prise change, pas l'énergie du claquement.
+    peak = hf_peak(x, sr)
+    budget = max(peak * 1.10, peak + 0.0005)
+    floor = 0.45 * float(np.median(volume_profile(x, sr)[0]))
+    for _score, at in candidates(x, span, period, runs, sr, target):
         filled = apply_donor(x, span, at, period, sr)
-        if click_level(filled, sr) <= budget:
-            x[:] = filled
-            replaced.append((start, end))
-            return True
+        if hf_peak(filled, sr) > budget:
+            continue
+        if not hole_free(filled, span, floor, sr):
+            continue
+        x[:] = filled
+        return True
     return False
 
 
-def seam_peak(cut, period, sr):
-    """Pic aigu du raccord de boucle, en valeur absolue."""
+def volume_profile(x, sr, win=0.005):
+    """Niveau RMS par trame de 5 ms."""
+    w = max(1, int(win * sr))
+    n = len(x) // w
+    if n == 0:
+        return np.zeros(0), w
+    return np.sqrt((x[: n * w].reshape(n, w) ** 2).mean(axis=1)), w
+
+
+def hole_free(x, span, floor, sr):
+    """Vrai si la plage ne contient pas de creux de plus de 12 ms sous le plancher.
+
+    La dynamique transférée au donneur peut contenir une pause (la voix
+    respire) : la copier telle quelle creuserait un trou que la boucle
+    rejouerait à chaque tour.
+    """
+    profile, w = volume_profile(x, sr)
+    first = span[0] // w
+    last = min(len(profile), span[1] // w + 1)
+    run = 0
+    for value in profile[first:last]:
+        run = run + 1 if value < floor else 0
+        if run * w > 0.012 * sr:
+            return False
+    return True
+
+
+def seam_excess(cut, period, sr):
+    """Pic aigu du raccord de boucle, comparé aux pulses du moteur conservé.
+
+    Le profil est calculé sur deux copies collées de la coupe : le filtre
+    démarre sur la première copie, donc la couture n'est pas contaminée par son
+    transitoire de départ. La valeur rendue est le pic des trames qui touchent
+    la couture divisé par le pic des trames du corps (1 = le raccord ne dépasse
+    pas l'allumage le plus aigu de la boucle).
+    """
     edge = edge_length(len(cut), period, sr)
-    loop = np.concatenate([cut[-edge:], cut[:edge]])
-    profile, _w = clip_profile(loop, sr)
+    doubled = np.concatenate([cut, cut])
+    profile, w = clip_profile(doubled, sr)
     if profile.size == 0:
         return 0.0
-    return float(profile.max())
+    middle = len(cut)
+    frames = len(profile)
+    seam = 0.0
+    body = 0.0
+    for i in range(min(frames, len(doubled) // w)):
+        a = i * w
+        b = a + w
+        value = float(profile[i])
+        if b > middle - edge and a < middle + edge:
+            seam = max(seam, value)
+        elif a < middle:
+            body = max(body, value)
+    return seam / (body + 1e-12)
 
 
-def trim_clean(x, level, hop, win, period, sr, ceiling):
+def trim_clean(x, level, hop, win, period, sr):
     """Coupe la prise sur sa partie propre, sur un nombre entier de cycles.
 
     Quand une source étrangère occupe le milieu de la prise et qu'aucun donneur
     ne la remplace sans claquement, la seule sortie propre est de raccourcir la
     boucle. La coupe part de l'échantillon 0, donc de la même phase que le reste
-    de la banque. On garde la coupe la plus longue dont le raccord reste sous le
-    plafond mesuré sur la prise d'origine : plus longue veut dire moins de
+    de la banque. On garde la coupe la plus longue dont le raccord ne dépasse
+    pas les pulses aigus de la partie conservée : plus longue veut dire moins de
     répétition.
     """
     runs = clean_runs(level, hop, win, len(x), period)
@@ -358,7 +407,10 @@ def trim_clean(x, level, hop, win, period, sr, ceiling):
         best_cut = None
         for delta in range(-period // 2, period // 2 + 1):
             at = length + delta
-            if at + edge > len(x) or at - edge < 0:
+            # Le fondu de tête lit les échantillons qui suivent la coupe : ils
+            # doivent rester dans la partie propre, sinon le fondu importe la
+            # source étrangère au début de la boucle.
+            if at + edge > min(len(x), run_end) or at - edge < 0:
                 continue
             diff = float(np.sum((x[at:at + edge] - x[:edge]) ** 2)) / edge
             if best_cut is None or diff < best_cut[0]:
@@ -370,30 +422,30 @@ def trim_clean(x, level, hop, win, period, sr, ceiling):
         tail = x[at:at + edge]
         ramp = np.sin(np.linspace(0, np.pi / 2, edge)) ** 2
         cut[:edge] = tail * (1 - ramp) + cut[:edge] * ramp
-        if seam_peak(cut, period, sr) <= ceiling:
+        if seam_excess(cut, period, sr) <= 1.0:
             chosen = cut
             break
     return chosen
 
 
-def process(path, dry_run):
-    original, sr = read_mono(path)
-    name = os.path.basename(path)
-    period = firing_period(original, sr)
-    level, win, hop = foreign_level(original, sr, period)
-    if level.size == 0:
-        return name, 0.0, 0.0, 0.0, 0.0, 0
-    before_share = float(np.mean(level > THRESHOLD))
-    before_peak = float(level.max())
-    if before_share == 0:
-        return name, 0.0, before_peak, 0.0, before_peak, 0
-    before_click = click_level(original, sr)
-    before_profile, _w = clip_profile(original, sr)
-    before_hf = float(before_profile.max())
-    ceiling = float(np.percentile(before_profile, 99))
+def decode_ogg(x, sr):
+    """Ce que le lecteur entendra du fichier écrit en OGG Vorbis."""
+    buffer = io.BytesIO()
+    sf.write(buffer, x, sr, format='OGG', subtype='VORBIS')
+    buffer.seek(0)
+    y, _ = sf.read(buffer, dtype='float64')
+    return y
 
+
+def clean_take(original, sr):
+    """Remplit les plages étrangères, puis coupe s'il reste une source.
+
+    Rend (signal, mesure, état, nombre de plages remplies, coupé).
+    """
     x = original.copy()
     filled_count = 0
+    after = measure(x, sr)
+    best_x, best_after, best_filled = x.copy(), after, 0
     for _pass in range(PASSES):
         # La période est réestimée sur le signal courant : une retouche change
         # la forme d'onde, et une période périmée ferait rater les plages
@@ -408,69 +460,96 @@ def process(path, dry_run):
             break
         runs = clean_runs(level, hop, win, len(x), period)
         changed = False
-        # La réserve de donneurs est remise à zéro à chaque passe : après une
-        # passe, tout le fichier est du vrai moteur, donc tout est réutilisable.
         for span in spans:
-            if fill_span(x, span, period, runs, sr, []):
+            if fill_span(x, span, period, runs, sr):
                 changed = True
                 filled_count += 1
-
-    period = firing_period(x, sr)
-    after_level, _win, _hop = foreign_level(x, sr, period)
-    after_share = float(np.mean(after_level > THRESHOLD)) if after_level.size else 0.0
-    after_peak = float(after_level.max()) if after_level.size else 0.0
-    after_click = click_level(x, sr)
-    after_profile, _w = clip_profile(x, sr)
-    after_hf = float(after_profile.max()) if after_profile.size else 0.0
+        if not changed:
+            break
+        now = measure(x, sr)
+        better = now['share'] < best_after['share'] - 1e-6 or (
+            abs(now['share'] - best_after['share']) <= 1e-6 and now['peak'] < best_after['peak'] - 1e-6
+        )
+        if better:
+            best_x, best_after, best_filled = x.copy(), now, filled_count
+        if now['share'] == 0:
+            break
+    # Une passe peut dégrader le résidu avant qu'une autre l'améliore : on rend
+    # le meilleur état vu, pas le dernier.
+    x, after, filled_count = best_x, best_after, best_filled
     trimmed = False
-    if after_share > 0.01:
+    if after['share'] > 0.01:
         # Reste une source que le donneur n'a pas pu remplacer sans clic : on
         # garde la partie propre, sur des cycles entiers, depuis le début.
-        level, win, hop = foreign_level(original, sr, firing_period(original, sr))
-        cut = trim_clean(original, level, hop, win, firing_period(original, sr), sr, ceiling)
+        orig_period = firing_period(original, sr)
+        level, win, hop = foreign_level(original, sr, orig_period)
+        cut = trim_clean(original, level, hop, win, orig_period, sr)
         if cut is not None and len(cut) < len(x):
-            cut_period = firing_period(cut, sr)
-            cut_level, _w, _h = foreign_level(cut, sr, cut_period)
-            cut_share = float(np.mean(cut_level > THRESHOLD)) if cut_level.size else 0.0
-            cut_profile, _w = clip_profile(cut, sr)
-            cut_hf = float(cut_profile.max()) if cut_profile.size else 0.0
-            if cut_share < after_share and cut_hf <= before_hf * 1.25:
+            cut_after = measure(cut, sr)
+            if cut_after['share'] < after['share'] and cut_after['hf'] <= hf_limit(measure(original, sr)):
                 x = cut
-                after_share = cut_share
-                after_peak = float(cut_level.max()) if cut_level.size else 0.0
-                after_click = click_level(x, sr)
-                after_hf = cut_hf
+                after = cut_after
                 trimmed = True
+    status = 'coupé' if trimmed else ('rempli' if filled_count else '')
+    return x, after, status, filled_count, trimmed
 
-    # Le rapport de pic dépend de la médiane de la prise : une boucle plus
-    # courte a une médiane plus basse et paraît plus claquante sans l'être. La
-    # comparaison en valeur absolue (`after_hf`) est la bonne ; le rapport ne
-    # tranche que sur un remplacement, qui garde la durée.
-    click_regression = (not trimmed) and after_click > before_click * 1.25 + 0.5
-    if (
-        (filled_count == 0 and not trimmed)
-        or after_share >= before_share
-        or after_peak > before_peak
-        or click_regression
-        or after_hf > max(before_hf * 1.25, before_hf + 0.002)
-    ):
-        return name, before_share, before_peak, before_share, before_peak, 0
-    x *= rms(original) / (rms(x) + 1e-12)
+
+def hf_limit(before):
+    """Plafond du pic aigu : le pic d'avant, +25 % ou +0,002."""
+    return max(before['hf'] * 1.25, before['hf'] + 0.002)
+
+
+def process(path, dry_run):
+    original, sr = read_mono(path)
+    name = os.path.basename(path)
+    before = measure(original, sr)
+    if before['share'] == 0:
+        return name, before, before, '', 0
+
+    limit = hf_limit(before)
+    level_original = rms(original)
+    best = None
+    source = original
+    for _round in range(ROUNDS):
+        x, after, status, filled_count, trimmed = clean_take(source, sr)
+        if not (filled_count or trimmed):
+            break
+        if after['share'] >= before['share'] or after['peak'] > before['peak'] or after['hf'] > limit:
+            break
+        if not trimmed:
+            x = x * (level_original / (rms(x) + 1e-12))
+        # La mesure qui décide est celle du fichier encodé, pas du signal avant
+        # écriture : le Vorbis retouche un peu le résidu.
+        heard = decode_ogg(x, sr)
+        got = measure(heard, sr)
+        if got['share'] >= before['share'] or got['peak'] > before['peak'] or got['hf'] > limit:
+            break
+        best = (x, got, status, filled_count + (1 if trimmed else 0))
+        if got['share'] <= 0.01:
+            break
+        source = heard
+
+    if best is None:
+        return name, before, before, f'restant ({before["share"]:.0%})', 0
+    x, got, status, count = best
     if not dry_run:
         sf.write(path, x, sr, format='OGG', subtype='VORBIS')
-    return name, before_share, before_peak, after_share, after_peak, filled_count + (1 if trimmed else 0)
+    return name, before, got, status, count
 
 
 def main():
     dry_run = '--dry-run' in sys.argv
-    print(f"{'file':26} {'fort avant':>10} {'pic':>6} {'fort après':>10} {'pic':>6} {'plages':>6}")
+    print(f"{'file':26} {'fort avant':>10} {'pic':>6} {'fort après':>10} {'pic':>6} {'plages':>6}  état")
     touched = 0
     for path in sorted(glob.glob('public/audio/engines/*.ogg')):
-        name, share, peak, new_share, new_peak, count = process(path, dry_run)
+        name, before, after, status, count = process(path, dry_run)
         if count:
             touched += 1
-        if count or share > 0:
-            print(f'{name:26} {share:9.0%} {peak:6.1f} {new_share:9.0%} {new_peak:6.1f} {count:6d}')
+        if count or before['share'] > 0:
+            print(
+                f"{name:26} {before['share']:9.0%} {before['peak']:6.1f} "
+                f"{after['share']:9.0%} {after['peak']:6.1f} {count:6d}  {status}"
+            )
     print(f'{touched} fichier(s) {"à nettoyer" if dry_run else "nettoyé(s)"}')
 
 
