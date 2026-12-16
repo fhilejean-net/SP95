@@ -3,8 +3,8 @@
 Toutes les prises automobiles sont des **enregistrements de voiture réelle**
 publiés sur [Wikimedia Commons](https://commons.wikimedia.org) : licence
 [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) pour les voitures de
-série, [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) pour les
-deux monoplaces d'ancienne Formule 1. Le kart et la moto gardent les boucles de
+série, [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) pour la
+monoplace d'ancienne Formule 1. Le kart et la moto gardent les boucles de
 [vinish.dev](https://vinish.dev/free-sound-effects/car-engine-loops), sous
 licence [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
@@ -25,7 +25,7 @@ Les sources parasites ont été écartées : la RS6 (qui portait une voix) ne se
 plus au V8 de la RS7, la prise R34 avec voix ne sert plus à la Supra ni à la
 GTR, la Ford GT ne joue que la GT40, le birotor vient de la RX-7 et de la RX-8,
 la CR-Z d'un K24 (S2000 et Accord, plus la Civic pour le ralenti) et la F1 d'un
-V10 d'ancienne Formule 1 (Red Bull-Cosworth RB1 et Williams-Renault FW18).
+V10 d'ancienne Formule 1 (Red Bull-Cosworth RB1).
 
 Le niveau de chaque prise est égalisé sur sa **sonie mesurée** (LUFS, BS.1770)
 après le passe-haut à 30 Hz de la lecture, pas sur son seul RMS : le ralenti
@@ -54,7 +54,7 @@ transitoire aigu (numpy, scipy et soundfile requis).
 
 | Banque | Voiture enregistrée | Auteur | Source |
 | --- | --- | --- | --- |
-| `v10` | Red Bull-Cosworth RB1 (2005) ; Williams-Renault FW18 (1996) | Edvvc | [RB1](https://commons.wikimedia.org/wiki/File:Red_Bull-Cosworth_RB1_(2005).ogg) ; [FW18](https://commons.wikimedia.org/wiki/File:Williams-Renault_FW18_(1996).ogg) |
+| `v10` | Red Bull-Cosworth RB1 (2005) | Edvvc | [RB1](https://commons.wikimedia.org/wiki/File:Red_Bull-Cosworth_RB1_(2005).ogg) |
 
 Les boucles `v12` et `flat6` viennent des packs « recorded » du projet
 [supercar-engine-sound](https://github.com/justinagaudelli-eng/supercar-engine-sound)
@@ -81,8 +81,8 @@ Trois boucles de la bibliothèque **Car Engine Loops** de
 > RX-8 by cz125cz125; Honda Civic Type R by Vigor; Mazda MX-5 by Ride in Japan;
 > Honda S2000 F20C by Tyler Riddle; Honda Accord by djindoe.
 >
-> Formula One V10 recordings from Wikimedia Commons, CC BY-SA 3.0: Red
-> Bull-Cosworth RB1 (2005) and Williams-Renault FW18 (1996) by Edvvc.
+> Formula One V10 recording from Wikimedia Commons, CC BY-SA 3.0: Red
+> Bull-Cosworth RB1 (2005) by Edvvc.
 >
 > Excerpts cut at constant rpm, dechirped, looped, phase-aligned and
 > level-matched; their measured pitch sets the playback rate.

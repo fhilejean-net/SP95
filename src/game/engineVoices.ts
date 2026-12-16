@@ -29,8 +29,7 @@ export type EngineLayout =
   | 'inlineThree'
   | 'rotary'
   | 'singleFourStroke'
-  | 'singleTwoStroke'
-  | 'v6Turbo';
+  | 'singleTwoStroke';
 
 /** Type de boîte : décide du bruit de passage, pas de la voix du moteur. */
 export type Transmission = 'dsg' | 'manual' | 'sequential' | 'quickshift' | 'automatic' | 'none';
@@ -349,30 +348,6 @@ export const ENGINE_VOICES: Record<EngineLayout, EngineVoice> = {
     drive: 0.22,
     filterBase: 1500,
     filterSpan: 6000,
-  },
-  // V6 turbo hybride : trois allumages par tour, beaucoup de souffle et un
-  // moteur électrique qui siffle sous la charge.
-  v6Turbo: {
-    harmonics: 18,
-    rolloff: 1,
-    evenWeight: 0.68,
-    edge: 0.3,
-    edgeHarmonics: 28,
-    sub: 0.25,
-    lope: 0.02,
-    lopeRatio: 0.5,
-    mech: 0.012,
-    mechHz: 3000,
-    mechQ: 2,
-    intakeHz: 1300,
-    intakeSpan: 1700,
-    intakeQ: 1.2,
-    exhaustHz: 270,
-    exhaustTrack: 1.2,
-    exhaustQ: 0.95,
-    drive: 0.35,
-    filterBase: 1100,
-    filterSpan: 4800,
   },
 };
 
