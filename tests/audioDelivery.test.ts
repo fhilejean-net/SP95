@@ -20,11 +20,18 @@ import {
  * 1. Tous les fichiers moteur doivent être des MP3 MPEG-1 Layer III mono
  *    44,1 kHz, avec des trames valides jusqu'au dernier octet : c'est le format
  *    que tous les téléphones décodent, iOS compris.
- * 2. Pour chaque voiture, une montée en régime 1 000 → 8 000 tr/min est
- *    simulée avec le fondu et l'alignement de phase du jeu. La fondamentale
- *    d'allumage mesurée doit suivre le régime sans erreur ni saut, et aucun
- *    raccord de boucle ne doit claquer ou trouer le niveau. Un échec ici fait
- *    échouer `npm test`, donc la livraison.
+ * 2. Chaque prise de palier est mesurée à régime constant : la hauteur reste
+ *    sur le palier (pas de dérive, de glissando ni de bord qui retombe), le
+ *    niveau ne troue pas et la fondamentale attendue est bien présente.
+ * 3. Pour chaque voiture, un maintien à 3 000 tr/min puis une montée en régime
+ *    1 000 → 8 000 tr/min sont simulés avec le fondu et l'alignement de phase
+ *    du jeu. La hauteur mesurée doit rester stable au maintien, suivre le
+ *    régime sans erreur ni saut en montée, et aucun raccord de boucle ne doit
+ *    claquer ou trouer le niveau.
+ * 4. L'auto-test du vérificateur refuse une prise qui glisse en hauteur ou qui
+ *    n'est pas sur le palier attendu, et la lecture réelle est contrôlée dans
+ *    un navigateur mobile émulé (70 MP3 décodés, 12 lectures effectives).
+ * Un échec ici fait échouer `npm test`, donc la livraison.
  */
 
 const SAMPLE_RATES = [44100, 48000, 32000];
@@ -149,6 +156,17 @@ test('chaque voiture monte de 1 000 à 8 000 tr/min sans saut de hauteur ni claq
     ok: boolean;
     errors: string[];
     worst_seam: Record<string, number>;
+    worst_take: Record<string, number>;
+    takes: number;
+    holds: {
+      car: string;
+      bank: string;
+      frames: number;
+      median_error_pct: number;
+      spread_pct: number;
+      drift_pct: number;
+      rmsmin: number;
+    }[];
     samples: number;
     cars: {
       car: string;
@@ -172,11 +190,33 @@ test('chaque voiture monte de 1 000 à 8 000 tr/min sans saut de hauteur ni claq
     );
   }
   assert.equal(report.samples, 70, 'toutes les prises doivent être contrôlées');
+  assert.equal(report.takes, 67, 'les 67 prises de palier doivent être mesurées à régime constant');
+  assert.equal(report.holds.length, 16, 'les 16 voitures doivent être tenues à 3 000 tr/min');
   assert.equal(report.cars.length, Object.keys(CAR_SOUNDS).length, 'chaque voiture doit être simulée');
   assert.ok(
     report.ok && report.errors.length === 0,
     `livraison audio refusée :\n${report.errors.join('\n')}\n${JSON.stringify(report.cars)}`,
   );
+  // Stabilité à régime constant : pires valeurs sur les 67 prises.
+  assert.ok(report.worst_take.median_error_pct <= 1.2, `palier : erreur médiane ${report.worst_take.median_error_pct} %`);
+  assert.ok(report.worst_take.drift_pct <= 0.75, `palier : dérive ${report.worst_take.drift_pct} %`);
+  assert.ok(report.worst_take.ends_pct <= 1.0, `palier : écart début/fin ${report.worst_take.ends_pct} %`);
+  assert.ok(report.worst_take.spread_pct <= 2.2, `palier : oscillation ${report.worst_take.spread_pct} %`);
+  assert.ok(report.worst_take.rmsmin >= 0.45, `palier : trou de niveau ${report.worst_take.rmsmin}`);
+  assert.ok(report.worst_take.conf >= 1.0, `palier : confiance de piste ${report.worst_take.conf}`);
+  assert.ok(report.worst_take.fund_amp >= 0.2, `palier : fondamentale trop faible (${report.worst_take.fund_amp})`);
+  assert.ok(report.worst_take.fund_prom >= 2.5, `palier : fondamentale noyée (${report.worst_take.fund_prom})`);
+  // Maintien à 3 000 tr/min : ni dérive, ni oscillation, ni trou de niveau.
+  for (const hold of report.holds) {
+    assert.ok(hold.frames >= 40, `${hold.car} : maintien trop court (${hold.frames} trames)`);
+    assert.ok(
+      hold.median_error_pct <= 1.5,
+      `${hold.car} : maintien à 3 000 tr/min à ${hold.median_error_pct} % de la cible`,
+    );
+    assert.ok(hold.spread_pct <= 3.0, `${hold.car} : oscillation de ${hold.spread_pct} % à 3 000 tr/min`);
+    assert.ok(Math.abs(hold.drift_pct) <= 1.0, `${hold.car} : dérive de ${hold.drift_pct} % à 3 000 tr/min`);
+    assert.ok(hold.rmsmin >= 0.3, `${hold.car} : trou de niveau à 3 000 tr/min (${hold.rmsmin})`);
+  }
   // Garde-fous de qualité : aucun raccord ne doit produire de transitoire ou
   // de trou, et chaque voiture doit monter de 1 000 à 8 000 tr/min avec une
   // hauteur médiane fidèle au régime, une pente de 1 et sans saut d'octave.
@@ -216,4 +256,61 @@ test('chaque voiture monte de 1 000 à 8 000 tr/min sans saut de hauteur ni claq
       `${car.car} : saut de hauteur de ${car.max_jump_pct} % en montée`,
     );
   }
+});
+
+test("l'auto-test refuse une prise instable ou à la mauvaise hauteur", () => {
+  const run = spawnSync('python3', ['scripts/verify-engine-delivery.py', '--self-test'], {
+    encoding: 'utf8',
+    timeout: 60_000,
+  });
+  if (run.error) assert.fail(`auto-test impossible : ${run.error.message}`);
+  let report: {
+    ok: boolean;
+    clean_errors: string[];
+    unstable_errors: string[];
+    wrong_pitch_errors: string[];
+  };
+  try {
+    report = JSON.parse(run.stdout.trim().split('\n').pop() ?? '');
+  } catch {
+    assert.fail(`auto-test illisible (code ${run.status}) : ${run.stderr.slice(0, 400)}`);
+  }
+  assert.equal(run.status, 0, 'auto-test en échec');
+  assert.ok(report.ok, 'auto-test non validé');
+  assert.deepEqual(report.clean_errors, [], 'une prise stable doit être acceptée');
+  assert.ok(report.unstable_errors.length > 0, 'une prise qui glisse en hauteur doit être refusée');
+  assert.ok(
+    report.unstable_errors.some((msg) => msg.includes('dérive')),
+    `la dérive en hauteur doit être signalée : ${report.unstable_errors.join(', ')}`,
+  );
+  assert.ok(report.wrong_pitch_errors.length > 0, 'une prise à la mauvaise hauteur doit être refusée');
+});
+
+test('les prises se lisent dans un navigateur mobile émulé', () => {
+  const run = spawnSync('node', ['scripts/verify-phone-playback.mjs'], {
+    encoding: 'utf8',
+    timeout: 150_000,
+    maxBuffer: 4 * 1024 * 1024,
+  });
+  if (run.error) assert.fail(`lecture mobile impossible : ${run.error.message}`);
+  let report: {
+    ok: boolean;
+    decoded: number;
+    files: number;
+    played: number;
+    expected_played: number;
+    errors: string[];
+  };
+  try {
+    report = JSON.parse(run.stdout.trim().split('\n').pop() ?? '');
+  } catch {
+    assert.fail(`lecture mobile illisible (code ${run.status}) : ${run.stderr.slice(0, 400)}`);
+  }
+  assert.deepEqual(report.errors, [], `erreurs de lecture mobile : ${report.errors.join('; ')}`);
+  assert.equal(run.status, 0, 'lecture mobile en échec');
+  assert.ok(report.ok, 'lecture mobile non validée');
+  assert.equal(report.files, 70, '70 fichiers attendus');
+  assert.equal(report.decoded, 70, 'les 70 MP3 doivent être décodés par le navigateur');
+  assert.equal(report.played, 12, '12 prises doivent être réellement jouées');
+  assert.equal(report.expected_played, 12, '12 lectures attendues');
 });

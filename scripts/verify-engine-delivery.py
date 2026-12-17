@@ -8,6 +8,11 @@ profils de voitures (produit par `tests/audioDelivery.test.ts` à partir de
   plausible et sans écrêtage ;
 - vérifie le raccord de boucle (pas de claquement aigu, pas de saut de forme
   d'onde, pas de trou de niveau au point de repli) ;
+- vérifie la stabilité de chaque prise à son régime constant (dérive, plage,
+  bords, niveau minimal, confiance de la piste par pics harmoniques et
+  présence de la fondamentale attendue) ;
+- simule un maintien à 3 000 tr/min avec le fondu du jeu et vérifie que la
+  hauteur ne dérive pas ni ne saute ;
 - simule une montée en régime de 1 000 à 8 000 tr/min avec le même fondu et le
   même alignement de phase que le jeu ;
 - mesure la fréquence fondamentale d'allumage par peigne harmonique (la
@@ -33,6 +38,7 @@ import sys
 import numpy as np
 import soundfile as sf
 from scipy import signal
+from scipy.ndimage import median_filter
 
 SR = 44100
 DUR_SWEEP = 9.0
@@ -52,6 +58,26 @@ MAX_BIN_JUMP = 0.55
 MAX_SEAM_HF = 1.6
 MAX_SEAM_STEP = 4.0
 MIN_SEAM_EDGE = 0.2
+# Stabilité des prises à régime constant (mêmes seuils que la fabrication).
+TAKE_FRAME_S = 0.26
+TAKE_HOP_S = 0.04
+TAKE_TOL = 0.08
+MAX_TAKE_MEDIAN_ERROR = 1.2
+MAX_TAKE_DRIFT = 0.75
+MAX_TAKE_ENDS = 1.0
+MAX_TAKE_SPREAD = 2.2
+MIN_TAKE_CONF = 1.0
+MIN_TAKE_RMSMIN = 0.45
+MIN_TAKE_FUND_AMP = 0.20
+MIN_TAKE_FUND_PROM = 2.5
+# Maintien simulé à 3 000 tr/min.
+HOLD_RPM = 3000.0
+HOLD_DUR_S = 4.0
+MAX_HOLD_ERROR = 1.5
+MAX_HOLD_SPREAD = 3.0
+MAX_HOLD_DRIFT = 1.0
+MIN_HOLD_RMSMIN = 0.30
+NON_BANK_SAMPLES = ('kart', 'bikeIdle', 'bikeRev')
 
 
 def rate_weight(rate):
@@ -195,7 +221,7 @@ def synthesize_sweep(car, bank, buffers, anchors, pulses):
     return out, active_mask
 
 
-def guided_pitch_track(car, y, active):
+def guided_pitch_track(car, y, active, fixed_rpm=None):
     """Suit la fondamentale d'allumage par peigne harmonique guidé par le régime.
 
     Pour chaque trame de 0,3 s, on cherche la fréquence f dans ±25 % de la
@@ -217,7 +243,10 @@ def guided_pitch_track(car, y, active):
         if not np.any(active[start:start + frame]):
             continue
         tc = (start + frame / 2) / SR
-        rpm = RPM_START + (RPM_END - RPM_START) * min(1.0, tc / DUR_SWEEP)
+        if fixed_rpm is None:
+            rpm = RPM_START + (RPM_END - RPM_START) * min(1.0, tc / DUR_SWEEP)
+        else:
+            rpm = fixed_rpm
         expected = rpm * car['pulsesPerRev'] / 60.0
         seg = signal.sosfilt(sos, y[start:start + frame] - np.mean(y[start:start + frame])) * win
         if float(np.sqrt(np.mean(seg * seg))) < 1e-4:
@@ -299,6 +328,292 @@ def measure_sweep(car, y, active):
     }
 
 
+def fine_pitch_track(y, sr, f_ref, frame=TAKE_FRAME_S, hop=TAKE_HOP_S, tol=TAKE_TOL, harms=6):
+    """Suit la fondamentale d'allumage par pics harmoniques, pour un régime constant."""
+    n = int(frame * sr)
+    h = int(hop * sr)
+    if len(y) < n:
+        return np.zeros((0, 3))
+    nfft = 1 << int(np.ceil(np.log2(max(65536, n * 8))))
+    win = np.hanning(n)
+    df = sr / nfft
+    sos = signal.butter(4, [35 / (sr / 2), 3600 / (sr / 2)], btype='band', output='sos')
+    yb = signal.sosfiltfilt(sos, y)
+    out = []
+    for st in range(0, len(y) - n + 1, h):
+        seg = yb[st:st + n] * win
+        if float(np.sqrt(np.mean(seg * seg))) < 1e-5:
+            continue
+        sp = np.abs(np.fft.rfft(seg, nfft))
+        fks = []
+        wks = []
+        for k in range(1, harms + 1):
+            fc = k * f_ref
+            if fc < 40:
+                continue
+            if fc > 3400:
+                break
+            lo = int(max(2, np.floor(fc * (1 - tol) / df)))
+            hi = int(min(len(sp) - 3, np.ceil(fc * (1 + tol) / df)))
+            if hi <= lo + 2:
+                continue
+            j = lo + int(np.argmax(sp[lo:hi]))
+            a = np.log(sp[j - 1] + 1e-12)
+            b = np.log(sp[j] + 1e-12)
+            c = np.log(sp[j + 1] + 1e-12)
+            den = a - 2 * b + c
+            d = 0.5 * (a - c) / den if abs(den) > 1e-9 else 0.0
+            d = float(np.clip(d, -0.5, 0.5))
+            pk_f = (j + d) * df
+            band = sp[max(2, j - 40):min(len(sp) - 2, j + 41)]
+            prom = (sp[j] + 1e-12) / (float(np.median(band)) + 1e-12)
+            if prom < 2.0:
+                continue
+            fks.append(pk_f / k)
+            wks.append((prom ** 0.25) / np.sqrt(k))
+        if not fks:
+            continue
+        fks = np.array(fks)
+        wks = np.array(wks)
+        order = np.argsort(fks)
+        fks = fks[order]
+        wks = wks[order]
+        cw = np.cumsum(wks)
+        med = fks[np.searchsorted(cw, 0.5 * cw[-1])]
+        keep = np.abs(fks / med - 1) < 0.035
+        if np.any(keep):
+            f_est = float(np.sum(fks[keep] * wks[keep]) / np.sum(wks[keep]))
+            conf = float(np.sum(wks[keep]))
+        else:
+            f_est = float(med)
+            conf = 0.0
+        out.append(((st + n / 2) / sr, f_est, conf))
+    return np.array(out) if out else np.zeros((0, 3))
+
+
+def expected_peak(y, sr, f_exp):
+    """Cherche le pic spectral de la fondamentale attendue et sa proéminence."""
+    n = len(y)
+    nfft = 1 << 18
+    sp = np.abs(np.fft.rfft((y - np.mean(y)) * np.hanning(n), nfft))
+    df = sr / nfft
+    freqs = np.fft.rfftfreq(nfft, 1.0 / sr)
+    band = (freqs > 25) & (freqs < 1500)
+    peak_max = float(np.max(sp[band])) + 1e-12
+    lo = max(2, int(np.floor(f_exp * 0.97 / df)))
+    hi = min(len(sp) - 3, int(np.ceil(f_exp * 1.03 / df)))
+    j = lo + int(np.argmax(sp[lo:hi]))
+    a = np.log(sp[j - 1] + 1e-12)
+    b = np.log(sp[j] + 1e-12)
+    c = np.log(sp[j + 1] + 1e-12)
+    den = a - 2 * b + c
+    d = 0.5 * (a - c) / den if abs(den) > 1e-9 else 0.0
+    d = float(np.clip(d, -0.5, 0.5))
+    f_peak = (j + d) * df
+    local = sp[max(2, j - 160):min(len(sp) - 2, j + 161)]
+    prom = (sp[j] + 1e-12) / (float(np.median(local)) + 1e-12)
+    return {
+        'f_peak': float(f_peak),
+        'error_pct': round(100.0 * (f_peak / f_exp - 1.0), 2),
+        'amp': float(sp[j] / peak_max),
+        'prom': float(prom),
+    }
+
+
+def analyze_take(y, sr, f_exp):
+    """Mesure la stabilité à régime constant d'une prise (piste fine + spectre)."""
+    dur = len(y) / sr
+    tr = fine_pitch_track(y, sr, f_exp)
+    if len(tr) < 6:
+        return {'fail': 'piste perdue', 'frames': int(len(tr)), 'dur': round(dur, 3)}
+    t_all, f_all, c_all = tr.T
+    pct_all = f_all / f_exp * 100.0
+    good = (np.abs(pct_all - 100.0) < 4.0) & (c_all >= 0.35)
+    if int(np.sum(good)) < max(5, len(tr) // 2):
+        good = np.abs(pct_all - 100.0) < 6.0
+    if int(np.sum(good)) < 5:
+        return {'fail': 'piste perdue', 'frames': int(len(tr)), 'dur': round(dur, 3)}
+    t = t_all[good]
+    fg = median_filter(pct_all[good], size=3, mode='nearest')
+    slope = float(np.polyfit(t, fg, 1)[0]) if len(t) >= 3 else 0.0
+    drift = slope * dur
+    k = max(1, min(5, len(fg) // 5))
+    ends = float(np.median(fg[-k:]) - np.median(fg[:k]))
+    spread = float(np.percentile(fg, 95) - np.percentile(fg, 5))
+    med = float(np.median(fg))
+    win = int(0.05 * sr)
+    rmsf = np.array([np.sqrt(np.mean(y[i:i + win] ** 2)) for i in range(0, len(y) - win + 1, win)])
+    rmsmin = float(rmsf.min() / (np.median(rmsf) + 1e-12)) if len(rmsf) else 0.0
+    peak = expected_peak(y, sr, f_exp)
+    return {
+        'dur': round(dur, 3),
+        'frames': int(len(tr)),
+        'median_error_pct': round(abs(med - 100.0), 2),
+        'drift_pct': round(drift, 2),
+        'ends_pct': round(ends, 2),
+        'spread_pct': round(spread, 2),
+        'conf': round(float(np.median(c_all[good])), 2),
+        'outlier_frac': round(float(1.0 - np.mean(good)), 2),
+        'rmsmin': round(rmsmin, 2),
+        'f_peak': peak['f_peak'],
+        'peak_error_pct': peak['error_pct'],
+        'fund_amp': round(peak['amp'], 2),
+        'fund_prom': round(peak['prom'], 1),
+    }
+
+
+def take_stability_errors(sid, m):
+    """Liste les défauts d'une prise instable, vide si elle est stable."""
+    if 'fail' in m:
+        return [f"{sid}: stabilité impossible ({m['fail']})"]
+    out = []
+    if not (2.0 <= m['dur'] <= 3.9):
+        out.append(f"{sid}: durée {m['dur']} s hors plage 2,0–3,9 s")
+    if m['median_error_pct'] > MAX_TAKE_MEDIAN_ERROR:
+        out.append(f"{sid}: hauteur médiane à {m['median_error_pct']} % du palier")
+    if abs(m['drift_pct']) > MAX_TAKE_DRIFT:
+        out.append(f"{sid}: dérive de {m['drift_pct']} % en tenant la note")
+    if abs(m['ends_pct']) > MAX_TAKE_ENDS:
+        out.append(f"{sid}: écart début/fin de {m['ends_pct']} %")
+    if m['spread_pct'] > MAX_TAKE_SPREAD:
+        out.append(f"{sid}: hauteur qui oscille de {m['spread_pct']} %")
+    if m['conf'] < MIN_TAKE_CONF:
+        out.append(f"{sid}: confiance de piste {m['conf']} trop faible")
+    if m['rmsmin'] < MIN_TAKE_RMSMIN:
+        out.append(f"{sid}: trou de niveau dans la prise ({m['rmsmin']})")
+    if m['fund_amp'] < MIN_TAKE_FUND_AMP or m['fund_prom'] < MIN_TAKE_FUND_PROM:
+        out.append(
+            f"{sid}: fondamentale attendue absente (amplitude {m['fund_amp']}, proéminence {m['fund_prom']})"
+        )
+    return out
+
+
+def synthesize_hold(car, bank, buffers, anchors, pulses):
+    """Maintien à 3 000 tr/min avec le même fondu et le même alignement que le jeu."""
+    n_total = int(SR * HOLD_DUR_S)
+    block = int(0.010 * SR)
+    out = np.zeros(n_total)
+    active_mask = np.zeros(n_total, dtype=bool)
+    layers = [{'sample': sid} for sid in bank]
+    bias = car.get('bias', 1.0)
+    state = {}
+    cursor = 0
+    for b in range((n_total + block - 1) // block):
+        n = min(block, n_total - cursor)
+        mix = engine_sample_mix(layers, anchors, HOLD_RPM, bias)
+        ref_phase = 0.0
+        best_gain = -1.0
+        for voice in mix:
+            sid = voice['sample']
+            if sid in state and voice['gain'] > best_gain:
+                best_gain = voice['gain']
+                _, pos = state[sid]
+                f_native = (anchors[sid] * pulses[sid]) / 60.0
+                ref_phase = ((pos / SR) * f_native) % 1.0
+        used = set()
+        for voice in mix:
+            sid = voice['sample']
+            used.add(sid)
+            buf = buffers[sid]
+            f_native = (anchors[sid] * pulses[sid]) / 60.0
+            if sid not in state:
+                pos = ((ref_phase / max(1e-6, f_native)) * SR) % len(buf)
+            else:
+                _, pos = state[sid]
+            idx = pos + np.arange(n) * voice['rate']
+            idx_mod = np.mod(idx, len(buf))
+            i0 = np.floor(idx_mod).astype(np.int64)
+            frac = idx_mod - i0
+            seg = buf[i0] * (1.0 - frac) + buf[(i0 + 1) % len(buf)] * frac
+            out[cursor:cursor + n] += seg * voice['gain']
+            if voice['gain'] > 0.05:
+                active_mask[cursor:cursor + n] = True
+            pos = float((pos + n * voice['rate']) % len(buf))
+            state[sid] = (buf, pos)
+        for sid in list(state.keys()):
+            if sid not in used:
+                del state[sid]
+        cursor += n
+    rms = float(np.sqrt(np.mean(out * out))) + 1e-12
+    out *= 0.1 / rms
+    return out, active_mask
+
+
+def measure_hold(car, y, active, bank_pulses):
+    """Stabilité de la hauteur pendant un maintien à 3 000 tr/min.
+
+    La hauteur attendue est celle que le jeu produit réellement : régime ×
+    allumages de la banque × biais de la voiture. La piste fine par pics
+    harmoniques est la même que pour la stabilité des prises ; elle reste juste
+    même quand les harmoniques hautes sont faibles (K24, birotor).
+    """
+    bias = car.get('bias', 1.0)
+    f_exp = HOLD_RPM * bank_pulses * bias / 60.0
+    tr = fine_pitch_track(y, SR, f_exp, frame=0.30, hop=0.05, tol=TAKE_TOL)
+    if len(tr) < 12:
+        return None
+    t_all, f_all, c_all = tr.T
+    pct_all = f_all / f_exp * 100.0
+    good = (t_all >= 0.5) & (t_all <= HOLD_DUR_S - 0.2) & (c_all >= 0.35) & (np.abs(pct_all - 100.0) < 4.0)
+    if int(np.sum(good)) < 8:
+        return None
+    t = t_all[good]
+    fg = median_filter(pct_all[good], size=3, mode='nearest')
+    slope = float(np.polyfit(t, fg, 1)[0])
+    drift = slope * float(t[-1] - t[0])
+    win = int(0.1 * SR)
+    rmsf = np.array(
+        [np.sqrt(np.mean(y[i:i + win] ** 2)) for i in range(0, len(y) - win + 1, win) if np.any(active[i:i + win])]
+    )
+    rmsmin = float(rmsf.min() / (np.median(rmsf) + 1e-12)) if len(rmsf) else 0.0
+    return {
+        'frames': int(len(t)),
+        'median_error_pct': round(abs(float(np.median(fg)) - 100.0), 2),
+        'spread_pct': round(float(np.percentile(fg, 95) - np.percentile(fg, 5)), 2),
+        'drift_pct': round(drift, 2),
+        'rmsmin': round(rmsmin, 2),
+    }
+
+
+def self_test():
+    """Auto-test : une prise stable passe, une prise qui dérive ou fausse échoue."""
+    sr = 44100
+    t = np.arange(int(2.5 * sr)) / sr
+    rng = np.random.default_rng(7)
+
+    def tone(f0, glide=0.0):
+        f = f0 * (1.0 + glide * t / t[-1])
+        ph = 2 * np.pi * np.cumsum(f) / sr
+        y = np.zeros_like(t)
+        for k, a in enumerate([1.0, 0.55, 0.35, 0.22, 0.15, 0.1], start=1):
+            y += a * np.sin(k * ph + 0.3 * k)
+        y += 0.015 * rng.standard_normal(len(t))
+        return y / np.max(np.abs(y)) * 0.5
+
+    f_exp = 200.0
+    clean = tone(f_exp)
+    m_clean = analyze_take(clean, sr, f_exp)
+    e_clean = take_stability_errors('clean', m_clean)
+    # Prise instable : la hauteur monte de 10 % pendant la note.
+    bad = tone(f_exp, glide=0.10)
+    m_bad = analyze_take(bad, sr, f_exp)
+    e_bad = take_stability_errors('glissando', m_bad)
+    # Prise stable mais fausse : 160 Hz au lieu de 200.
+    wrong = tone(160.0)
+    m_wrong = analyze_take(wrong, sr, f_exp)
+    e_wrong = take_stability_errors('fausse', m_wrong)
+    ok = (not e_clean) and bool(e_bad) and bool(e_wrong)
+    out = {
+        'ok': ok,
+        'clean_errors': e_clean,
+        'unstable_errors': e_bad,
+        'wrong_pitch_errors': e_wrong,
+        'clean_metrics': m_clean,
+    }
+    print(json.dumps(out, ensure_ascii=False))
+    return 0 if ok else 1
+
+
 def main():
     config = json.load(sys.stdin)
     samples = config['samples']
@@ -308,10 +623,16 @@ def main():
     pulses = {sid: float(meta['pulses']) for sid, meta in samples.items()}
     errors = []
     reports = []
+    hold_reports = []
+    take_metrics = []
 
-    # 1. Format, téléphone et raccords de toutes les prises.
+    # 1. Format, téléphone, raccords et stabilité de toutes les prises.
     buffers = {}
     seam_worst = {'join_hf': 0.0, 'step': 0.0, 'edge_min': 9.0}
+    worst_take = {
+        'median_error_pct': 0.0, 'drift_pct': 0.0, 'ends_pct': 0.0, 'spread_pct': 0.0,
+        'rmsmin': 9.0, 'conf': 99.0, 'fund_amp': 9.0, 'fund_prom': 999.0,
+    }
     for sid, meta in samples.items():
         path = os.path.join('public', meta['file'])
         if not os.path.exists(path):
@@ -342,8 +663,47 @@ def main():
         if edge_ratio < MIN_SEAM_EDGE:
             errors.append(f"{sid}: trou de niveau au raccord (ratio {edge_ratio:.2f})")
         buffers[sid] = y
+        if sid not in NON_BANK_SAMPLES:
+            f_exp = (anchors[sid] * pulses[sid]) / 60.0
+            m = analyze_take(y, sr, f_exp)
+            take_metrics.append({'sample': sid, **m})
+            for msg in take_stability_errors(sid, m):
+                errors.append(msg)
+            if 'fail' not in m:
+                worst_take['median_error_pct'] = max(worst_take['median_error_pct'], m['median_error_pct'])
+                worst_take['drift_pct'] = max(worst_take['drift_pct'], abs(m['drift_pct']))
+                worst_take['ends_pct'] = max(worst_take['ends_pct'], abs(m['ends_pct']))
+                worst_take['spread_pct'] = max(worst_take['spread_pct'], m['spread_pct'])
+                worst_take['rmsmin'] = min(worst_take['rmsmin'], m['rmsmin'])
+                worst_take['conf'] = min(worst_take['conf'], m['conf'])
+                worst_take['fund_amp'] = min(worst_take['fund_amp'], m['fund_amp'])
+                worst_take['fund_prom'] = min(worst_take['fund_prom'], m['fund_prom'])
 
-    # 2. Montée en régime simulée et mesure de hauteur pour chaque voiture.
+    # 2. Maintien à 3 000 tr/min : la hauteur ne doit ni dériver ni sauter.
+    for car in cars:
+        bank_key = car['bank']
+        if bank_key not in banks:
+            continue
+        ids = banks[bank_key]
+        if any(sid not in buffers for sid in ids):
+            continue
+        hold, active = synthesize_hold(car, ids, buffers, anchors, pulses)
+        hm = measure_hold(car, hold, active, pulses[ids[0]])
+        if hm is None:
+            errors.append(f"{car['id']}: maintien à 3 000 tr/min illisible")
+            continue
+        hold_reports.append({'car': car['id'], 'bank': bank_key, **hm})
+        cid = car['id']
+        if hm['median_error_pct'] > MAX_HOLD_ERROR:
+            errors.append(f"{cid}: maintien à 3 000 tr/min à {hm['median_error_pct']} % de la cible")
+        if hm['spread_pct'] > MAX_HOLD_SPREAD:
+            errors.append(f"{cid}: hauteur qui oscille de {hm['spread_pct']} % à 3 000 tr/min")
+        if abs(hm['drift_pct']) > MAX_HOLD_DRIFT:
+            errors.append(f"{cid}: dérive de {hm['drift_pct']} % à 3 000 tr/min")
+        if hm['rmsmin'] < MIN_HOLD_RMSMIN:
+            errors.append(f"{cid}: trou de niveau à 3 000 tr/min ({hm['rmsmin']})")
+
+    # 3. Montée en régime simulée et mesure de hauteur pour chaque voiture.
     for car in cars:
         bank_key = car['bank']
         if bank_key not in banks:
@@ -382,6 +742,9 @@ def main():
         'ok': not errors,
         'errors': errors,
         'worst_seam': {k: round(v, 3) for k, v in seam_worst.items()},
+        'worst_take': {k: round(v, 3) for k, v in worst_take.items()},
+        'takes': len(take_metrics),
+        'holds': hold_reports,
         'samples': len(samples),
         'cars': reports,
     }
@@ -390,4 +753,6 @@ def main():
 
 
 if __name__ == '__main__':
+    if '--self-test' in sys.argv:
+        sys.exit(self_test())
     sys.exit(main())

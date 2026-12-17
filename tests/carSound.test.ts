@@ -266,14 +266,24 @@ test('la sonie de chaque prise est corrigée après le passe-haut de lecture', (
   }
   // Le RMS brut du ralenti moto est gonflé par du sous-grave coupé au jeu :
   // sans correction il arrive bien sous la prise sportive. Les prises V12
-  // hautes, elles, sont trop brillantes et doivent être baissées par rapport à
-  // leurs voisines.
+  // hautes, elles, sont plus brillantes et doivent être baissées par rapport à
+  // leurs voisines ; la Civic 2 000, plus mate, doit être relevée face à sa
+  // prise haute.
   assert.ok(
     ENGINE_SAMPLE_LOUDNESS_TRIMS.bikeIdle > ENGINE_SAMPLE_LOUDNESS_TRIMS.bikeRev,
     'le ralenti moto doit être relevé',
   );
-  assert.ok(ENGINE_SAMPLE_LOUDNESS_TRIMS.v12_8000 < 0.9, 'la V12 8 000 doit être baissée');
-  assert.ok(ENGINE_SAMPLE_LOUDNESS_TRIMS.i4civic_2000 > 1.1, 'la Civic 2 000 doit être relevée');
+  assert.ok(ENGINE_SAMPLE_LOUDNESS_TRIMS.v12_8000 < 0.95, 'la V12 8 000 doit être baissée');
+  assert.ok(
+    ENGINE_SAMPLE_LOUDNESS_TRIMS.v12_8000 < ENGINE_SAMPLE_LOUDNESS_TRIMS.v12_950 &&
+      ENGINE_SAMPLE_LOUDNESS_TRIMS.v12_8000 < ENGINE_SAMPLE_LOUDNESS_TRIMS.v12_2000,
+    'la V12 8 000 doit être baissée par rapport aux V12 basses',
+  );
+  assert.ok(ENGINE_SAMPLE_LOUDNESS_TRIMS.i4civic_2000 > 1.05, 'la Civic 2 000 doit être relevée');
+  assert.ok(
+    ENGINE_SAMPLE_LOUDNESS_TRIMS.i4civic_2000 > ENGINE_SAMPLE_LOUDNESS_TRIMS.i4civic_6000,
+    'la Civic 2 000 doit être relevée par rapport à la Civic 6 000',
+  );
 });
 
 test('la moto ne coupe pas son ralenti d’un coup à 2 730 tr/min', () => {

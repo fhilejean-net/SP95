@@ -2,19 +2,22 @@
  * Banques de prises de moteur **réelles**, une prise par palier de régime.
  *
  * Chaque prise vient d'un enregistrement de voiture réelle publié sur
- * Wikimedia Commons (CC BY 3.0, ou CC BY-SA 3.0 pour la monoplace V10).
- * Elle est recousue à partir de passages à régime constant recalés en hauteur,
- * bouclée par repli continu sans claquement puis tournée pour que toutes
- * les prises d'une banque commencent sur la même phase du fondamental. Sa
- * hauteur réelle est mesurée : c'est cet ancrage, et non le nom du fichier, qui
- * règle la vitesse de lecture.
+ * Wikimedia Commons (CC BY 3.0) ou des packs de boucles de supercar-engine-sound,
+ * eux-mêmes dérivés d'enregistrements Commons CC BY 3.0 (voir CREDITS.md). Elle
+ * est recousue à partir de passages à régime constant recalés en hauteur,
+ * bouclée par repli continu sans claquement puis tournée pour que toutes les
+ * prises d'une banque commencent sur la même phase du fondamental. Sa hauteur
+ * réelle est mesurée : c'est cet ancrage, et non le nom du fichier, qui règle la
+ * vitesse de lecture.
  *
- * Dix banques couvrent le V12 (Aventador, Aventador SVJ), le flat-6 (911 GT3
- * RS), le V8 (BMW M5 Competition, ralenti GT40), le V8 compressé de la Ford GT40,
- * le six en ligne (R34), le birotor (RX-7), la Civic Type R FL5 Tomei et la
- * S2000, la MX-5/S2000, le K24 (S2000, Accord, Civic) et le V10 d'ancienne F1
- * (Red Bull-Cosworth STR1 2006). Chaque prise dure 2,3 à 4,4 s : au ralenti
- * comme en charge, le motif met plusieurs secondes avant de revenir.
+ * Dix banques couvrent le V12 (Aventador SVJ), le flat-6 (911 GT3 RS), le V8
+ * (McLaren 765LT), le V8 compressé de la Ford GT40, le six en ligne (R34), le
+ * birotor (RX-7), les quatre cylindres Honda S2000 et Mazda MX-5 (Civic, i20 N,
+ * Yaris et Trueno), le K24 (Honda F20C et MX-5) et le V10 atmosphérique de la
+ * Lamborghini Huracán Performante (banque de la F1). Chaque banque vient d'une
+ * seule voiture ou d'un seul modèle, sauf le flat-6 qui garde deux prises de la
+ * même 911 GT3 RS 991 en complément du pack. Chaque prise dure 2,5 à 2,7 s : au
+ * ralenti comme en charge, le motif met plusieurs secondes avant de revenir.
  *
  * Les prises de kart et de moto restent les boucles de vinish.dev.
  *
@@ -45,7 +48,7 @@ export const ENGINE_BANKS = {
   i4na: { pulses: 2, rpms: [2000, 3000, 4000, 5000, 6000, 7000, 8000] },
   // Quatre cylindres atmosphérique K24 de la CR-Z : deux allumages par tour.
   k24: { pulses: 2, rpms: [800, 2000, 3000, 4000, 5000, 6000] },
-  // V10 atmosphérique d'ancienne F1 : cinq allumages par tour.
+  // V10 atmosphérique de la Lamborghini Huracán Performante (banque F1) : cinq allumages par tour.
   v10: { pulses: 5, rpms: [2500, 3000, 4000, 5000, 6000, 7000, 8000, 9000] },
 } as const;
 
@@ -90,91 +93,91 @@ export const ENGINE_SAMPLE_FILES = {
  */
 const MEASURED_BANK_RPM: Readonly<Record<EngineBankId, Readonly<Record<number, number>>>> = {
   v12: {
-    950: 935.3,
-    2000: 2016.4,
-    3000: 3017.9,
-    4000: 4131.1,
-    5000: 5147.5,
-    6000: 5880.0,
-    7000: 6957.3,
-    8000: 7929.6,
+    950: 950.8,
+    2000: 1998.8,
+    3000: 3001.2,
+    4000: 4000.4,
+    5000: 5000.0,
+    6000: 6001.2,
+    7000: 6997.2,
+    8000: 8000.0,
   },
   flat6: {
-    2000: 1973.2,
-    3000: 3051.9,
-    4000: 3920.0,
-    5000: 4900.0,
-    6000: 5880.0,
-    7000: 6890.6,
-    8000: 7875.0,
+    2000: 2000.4,
+    3000: 2999.7,
+    4000: 4000.0,
+    5000: 4999.0,
+    6000: 5997.6,
+    7000: 6999.3,
+    8000: 7996.8,
   },
   v8: {
-    900: 891.1,
-    2000: 1974.3,
-    3000: 2832.7,
-    4000: 4034.9,
-    5000: 5042.5,
-    6000: 6040.7,
+    900: 900.0,
+    2000: 2000.4,
+    3000: 3000.0,
+    4000: 4000.4,
+    5000: 5000.0,
+    6000: 6000.0,
   },
   v8gt: {
-    900: 914.9,
-    2000: 2035.4,
-    3000: 2940.0,
-    4000: 3937.5,
-    5000: 4900.0,
-    6000: 5906.2,
+    900: 900.2,
+    2000: 1999.8,
+    3000: 2999.7,
+    4000: 3998.8,
+    5000: 5002.0,
+    6000: 6002.4,
   },
   i6: {
-    850: 865.5,
-    2000: 2037.0,
-    3000: 2949.8,
-    4000: 3920.0,
-    5000: 4900.0,
-    6000: 6082.8,
-    7000: 6890.6,
+    850: 850.3,
+    2000: 1999.0,
+    3000: 3000.0,
+    4000: 3998.4,
+    5000: 4998.0,
+    6000: 6000.0,
+    7000: 6999.3,
   },
   rotary: {
-    2000: 2041.1,
-    3000: 3105.3,
-    4000: 4007.1,
-    5000: 4918.2,
-    7000: 6890.6,
-    8000: 8001.7,
+    2000: 1999.0,
+    3000: 3003.9,
+    4000: 3999.2,
+    5000: 5000.5,
+    7000: 7002.8,
+    8000: 8012.0,
   },
   i4civic: {
-    800: 806.7,
-    2000: 1994.7,
-    3000: 3009.6,
-    4000: 4010.2,
-    5000: 4999.0,
-    6000: 5998.0,
+    800: 800.2,
+    2000: 2002.4,
+    3000: 3000.3,
+    4000: 4000.8,
+    5000: 4999.5,
+    6000: 6000.6,
   },
   i4na: {
-    2000: 2035.4,
-    3000: 3055.4,
-    4000: 3925.8,
-    5000: 4918.2,
-    6000: 5998.0,
-    7000: 7019.6,
-    8000: 7995.1,
+    2000: 2000.2,
+    3000: 2999.1,
+    4000: 4000.8,
+    5000: 5000.0,
+    6000: 6000.0,
+    7000: 7000.0,
+    8000: 7998.4,
   },
   k24: {
-    800: 806.7,
-    2000: 2035.4,
-    3000: 3055.4,
-    4000: 4010.2,
-    5000: 4973.7,
-    6000: 5998.0,
+    800: 800.2,
+    2000: 1999.2,
+    3000: 3000.0,
+    4000: 4000.0,
+    5000: 5000.0,
+    6000: 6001.2,
   },
   v10: {
-    2500: 2623.8,
-    3000: 3133.8,
-    4000: 4162.7,
-    5000: 5202.5,
-    6000: 6186.2,
-    7000: 7155.4,
-    8000: 8144.4,
-    9000: 9161.2,
+    2500: 2500.0,
+    3000: 3002.7,
+    4000: 4003.2,
+    5000: 5001.0,
+    6000: 6000.0,
+    7000: 7002.1,
+    8000: 7996.8,
+    9000: 8981.1,
   },
 };
 
@@ -217,83 +220,83 @@ export const ENGINE_SAMPLE_PULSES: Readonly<Record<EngineSampleId, number>> = pu
  * passe-haut 30 Hz de la lecture, ramené à la médiane des prises.
  *
  * Sans elle, le ralenti moto — dont le RMS brut est gonflé par du sous-grave
- * que le jeu coupe — arrivait 8 dB sous la prise sportive, et la prise V12
- * 8 000 sortait 2 dB au-dessus de ses voisines. La correction s'applique au
+ * que le jeu coupe — arrivait 8 dB sous la prise sportive, et les prises V8 et
+ * V10 9 000 sortaient 2 à 3 dB au-dessus de leurs voisines. La correction s'applique au
  * gain de chaque prise, après la normalisation RMS ; le fondu garde sa
  * puissance constante. La Civic 2 000 garde +0,6 dB de marge au-dessus de la
  * mesure pour rester audible sur le haut-parleur d'un téléphone.
  */
 export const ENGINE_SAMPLE_LOUDNESS_TRIMS: Readonly<Record<EngineSampleId, number>> = {
-  v12_950: 1.066,
-  v12_2000: 0.972,
-  v12_3000: 0.922,
-  v12_4000: 1.004,
-  v12_5000: 1.014,
-  v12_6000: 0.940,
-  v12_7000: 0.879,
-  v12_8000: 0.855,
-  flat6_2000: 0.973,
-  flat6_3000: 1.031,
-  flat6_4000: 1.000,
-  flat6_5000: 0.978,
-  flat6_6000: 1.015,
-  flat6_7000: 0.944,
-  flat6_8000: 0.961,
-  v8_900: 0.940,
-  v8_2000: 1.016,
-  v8_3000: 0.942,
-  v8_4000: 0.984,
-  v8_5000: 0.837,
-  v8_6000: 0.954,
-  v8gt_900: 1.012,
-  v8gt_2000: 0.996,
-  v8gt_3000: 0.986,
-  v8gt_4000: 1.003,
-  v8gt_5000: 0.990,
-  v8gt_6000: 0.940,
-  i6_850: 1.047,
-  i6_2000: 1.067,
-  i6_3000: 1.149,
-  i6_4000: 1.031,
-  i6_5000: 0.995,
-  i6_6000: 0.989,
-  i6_7000: 0.953,
-  rotary_2000: 1.070,
-  rotary_3000: 0.999,
-  rotary_4000: 1.021,
-  rotary_5000: 1.057,
-  rotary_7000: 1.006,
-  rotary_8000: 0.994,
-  i4civic_800: 1.147,
-  i4civic_2000: 1.120,
-  i4civic_3000: 1.145,
-  i4civic_4000: 1.110,
-  i4civic_5000: 1.077,
-  i4civic_6000: 1.100,
-  i4na_2000: 0.984,
-  i4na_3000: 1.071,
-  i4na_4000: 0.983,
-  i4na_5000: 1.048,
-  i4na_6000: 1.100,
-  i4na_7000: 1.098,
-  i4na_8000: 1.072,
-  k24_800: 1.147,
-  k24_2000: 1.011,
-  k24_3000: 1.077,
-  k24_4000: 1.110,
-  k24_5000: 1.106,
-  k24_6000: 1.100,
-  v10_2500: 0.944,
-  v10_3000: 0.987,
-  v10_4000: 0.938,
-  v10_5000: 0.892,
-  v10_6000: 0.886,
-  v10_7000: 0.841,
-  v10_8000: 0.831,
-  v10_9000: 0.831,
-  kart: 1.153,
-  bikeIdle: 1.396,
-  bikeRev: 1.093,
+  flat6_2000: 0.835,
+  flat6_3000: 1.064,
+  flat6_4000: 0.880,
+  flat6_5000: 0.999,
+  flat6_6000: 0.988,
+  flat6_7000: 0.998,
+  flat6_8000: 0.951,
+  i4civic_2000: 1.086,
+  i4civic_3000: 1.047,
+  i4civic_4000: 1.038,
+  i4civic_5000: 1.020,
+  i4civic_6000: 1.006,
+  i4civic_800: 1.038,
+  i4na_2000: 1.014,
+  i4na_3000: 1.000,
+  i4na_4000: 0.907,
+  i4na_5000: 0.934,
+  i4na_6000: 0.910,
+  i4na_7000: 0.889,
+  i4na_8000: 0.861,
+  i6_2000: 1.102,
+  i6_3000: 1.051,
+  i6_4000: 1.019,
+  i6_5000: 0.986,
+  i6_6000: 0.985,
+  i6_7000: 0.977,
+  i6_850: 1.024,
+  k24_2000: 1.286,
+  k24_3000: 1.111,
+  k24_4000: 1.061,
+  k24_5000: 1.038,
+  k24_6000: 1.026,
+  k24_800: 1.038,
+  kart: 1.049,
+  bikeIdle: 1.271,
+  bikeRev: 0.995,
+  rotary_2000: 0.922,
+  rotary_3000: 1.024,
+  rotary_4000: 0.976,
+  rotary_5000: 1.155,
+  rotary_7000: 0.900,
+  rotary_8000: 0.873,
+  v10_2500: 0.997,
+  v10_3000: 1.007,
+  v10_4000: 0.977,
+  v10_5000: 1.097,
+  v10_6000: 1.073,
+  v10_7000: 1.053,
+  v10_8000: 1.056,
+  v10_9000: 1.018,
+  v12_2000: 1.000,
+  v12_3000: 0.930,
+  v12_4000: 0.928,
+  v12_5000: 0.829,
+  v12_6000: 0.887,
+  v12_7000: 0.970,
+  v12_8000: 0.910,
+  v12_950: 1.067,
+  v8_2000: 1.085,
+  v8_3000: 1.038,
+  v8_4000: 0.994,
+  v8_5000: 0.975,
+  v8_6000: 0.869,
+  v8_900: 1.287,
+  v8gt_2000: 0.977,
+  v8gt_3000: 0.937,
+  v8gt_4000: 1.017,
+  v8gt_5000: 0.997,
+  v8gt_6000: 0.985,
+  v8gt_900: 1.057,
 };
 
 export interface EngineSampleLayer {
@@ -350,17 +353,19 @@ function bankProfile(bank: EngineBankId, options: BankProfileOptions = {}): Engi
 /**
  * Le choix de la banque par voiture.
  *
- * - V12 : Aventador et Apollo sur les Aventador et Aventador SVJ réelles ;
- *   l'Apollo est 4 % plus haut.
- * - V8 : RS7 sur une BMW M5 Competition Fi Exhaust (ralenti GT40) ; Ford GT
- *   sur la banque de la Ford GT40 à compresseur. La synthèse ajoute le souffle
- *   du compresseur du Ford.
+ * - V12 : Aventador et Apollo sur l'Aventador SVJ réelle ; l'Apollo est 4 %
+ *   plus haut.
+ * - V8 : RS7 sur une McLaren 765LT ; Ford GT sur la banque de la Ford GT40 à
+ *   compresseur. La synthèse ajoute le souffle du compresseur du Ford.
  * - Six : Supra et R34 sur la banque d'une R34 propre ; le flat-6 de la 911
  *   prend la banque d'une 911 GT3 RS.
- * - Quatre : FK8, i20 N et Yaris sur la Civic Type R FL5 Tomei et la S2000 ;
- *   Trueno sur la banque atmosphérique S2000 / MX-5 ; CR-Z sur la banque K24
- *   (S2000 / Accord / Civic).
- * - V10 : F1 sur la Red Bull-Cosworth STR1 2006 (V10 atmosphérique).
+ * - Quatre : FK8, i20 N et Yaris sur la S2000 (3 000–6 000 tr/min) et le
+ *   ralenti de MX-5 ; Trueno sur la banque MX-5 ; CR-Z sur la banque K24
+ *   (Honda F20C et ralenti MX-5).
+ * - V10 : F1 sur la banque d'une Lamborghini Huracán Performante (V10
+ *   atmosphérique) ; l'enregistrement Red Bull-Cosworth, presque silencieux
+ *   hors d'un unique passage à 8 200 tr/min, ne pouvait pas fournir huit
+ *   paliers stables.
  * - Rotatif : RX-7 et RX-7 Veilside sur la banque RX-7 birotor.
  * - Kart : une seule boucle deux temps, aucun fondu.
  */
