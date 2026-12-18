@@ -54,6 +54,13 @@ transitoire aigu (numpy, scipy et soundfile requis). La Civic 2 000 reçoit
 +0,6 dB de marge au-dessus de la mesure pour rester audible sur le
 haut-parleur d'un téléphone.
 
+À la lecture, la chaîne des prises (jeu et simulateur de l'aperçu) relève les
+graves (+3,5 dB sous 110 Hz), adoucit la zone nasale (−2,5 dB vers 2 800 Hz)
+et passe dans une saturation douce dont la drive monte avec la charge et le
+régime ; la respiration lente, le glissement du fondu et la micro-variation de
+hauteur utilisent chacun trois sinusoïdes de périodes non multiples pour que le
+bouclage des prises de 2,5 s ne s'entende pas.
+
 Un contrôle automatique avant livraison (`tests/audioDelivery.test.ts` et
 `scripts/verify-engine-delivery.py`, lancé par `npm test` ou
 `npm run audio:verify`) vérifie le format MP3 téléphone (MPEG-1 Layer III mono

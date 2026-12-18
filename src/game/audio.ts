@@ -165,6 +165,9 @@ export class CarAudio {
   /** Chaîne du moteur enregistré : filtre de charge puis bus. */
   private sampleBus: GainNode | null = null;
   private sampleFilter: BiquadFilterNode | null = null;
+  /** Gain d'entrée et compensation du saturateur doux des prises. */
+  private sampleDrive: GainNode | null = null;
+  private sampleMakeup: GainNode | null = null;
   /** Prises réellement en train de jouer : deux au plus à un instant donné. */
   private engineVoices = new Map<EngineSampleId, EngineVoiceNode>();
   /** Sources en cours d'extinction après un changement de voiture ou de prise. */
@@ -333,15 +336,50 @@ export class CarAudio {
     sampleFilter.type = 'lowpass';
     sampleFilter.frequency.value = 2200;
     sampleFilter.Q.value = 0.7;
+    // Corps : les prises seules sont minces et nasales. Un shelf bas relève
+    // les graves, un peaking adoucit la zone 2–4 kHz qui fait « essaim
+    // d'abeilles » sur les petits blocs.
+    const sampleShelf = ctx.createBiquadFilter();
+    sampleShelf.type = 'lowshelf';
+    sampleShelf.frequency.value = 110;
+    sampleShelf.gain.value = 3.5;
+    const samplePeak = ctx.createBiquadFilter();
+    samplePeak.type = 'peaking';
+    samplePeak.frequency.value = 2800;
+    samplePeak.Q.value = 0.9;
+    samplePeak.gain.value = -2.5;
+    // Grain : saturation douce (tanh) dont la drive monte avec la charge et le
+    // régime ; une compensation de sortie garde le niveau constant. Le signal
+    // des prises reste sous la borne du shaper, sans écrêtage dur.
+    const sampleDrive = ctx.createGain();
+    sampleDrive.gain.value = 1;
+    const sampleShaper = ctx.createWaveShaper();
+    const sampleCurve = new Float32Array(1024);
+    const sampleSat = Math.tanh(1.3);
+    for (let i = 0; i < sampleCurve.length; i++) {
+      const x = (i / (sampleCurve.length - 1)) * 2 - 1;
+      sampleCurve[i] = Math.tanh(1.3 * x) / sampleSat;
+    }
+    sampleShaper.curve = sampleCurve;
+    sampleShaper.oversample = '2x';
+    const sampleMakeup = ctx.createGain();
+    sampleMakeup.gain.value = 1;
     const sampleHighpass = ctx.createBiquadFilter();
     sampleHighpass.type = 'highpass';
     sampleHighpass.frequency.value = 30;
     const sampleBus = ctx.createGain();
     sampleBus.gain.value = 0;
-    sampleFilter.connect(sampleHighpass);
+    sampleFilter.connect(sampleShelf);
+    sampleShelf.connect(samplePeak);
+    samplePeak.connect(sampleDrive);
+    sampleDrive.connect(sampleShaper);
+    sampleShaper.connect(sampleMakeup);
+    sampleMakeup.connect(sampleHighpass);
     sampleHighpass.connect(sampleBus);
     sampleBus.connect(engineBus);
     this.sampleFilter = sampleFilter;
+    this.sampleDrive = sampleDrive;
+    this.sampleMakeup = sampleMakeup;
     this.sampleBus = sampleBus;
 
     /** One seamlessly looped noise buffer per voice family. */
@@ -874,12 +912,21 @@ export class CarAudio {
     // répète. Deux boucles de longueurs différentes ne se retrouvent jamais
     // ensemble au même moment.
     this.breath += dt;
+    // Trois sinusoïdes de périodes non multiples : le fondu entre les deux
+    // prises voisines ne revient pas sur le même rythme, donc le bouclage de
+    // 2,5 s ne s'entend pas comme un battement régulier.
     const drift =
-      0.62 * Math.sin(this.breath * 0.44 + 0.9) + 0.38 * Math.sin(this.breath * 0.79 + 2.1);
+      0.5 * Math.sin(this.breath * 0.44 + 0.9) +
+      0.3 * Math.sin(this.breath * 0.79 + 2.1) +
+      0.2 * Math.sin(this.breath * 0.27 + 0.4);
     // Micro-variation de hauteur commune aux prises : le régime ne gèle jamais
-    // au hertz près, ce qui rend la répétition de boucle inaudible.
+    // au hertz près, ce qui rend la répétition de boucle inaudible. Trois
+    // termes (≈±0,9 %) cassent la périodicité sans faire glisser la note.
     const wobble =
-      1 + 0.0035 * Math.sin(this.breath * 1.13 + 0.4) + 0.002 * Math.sin(this.breath * 2.71 + 1.9);
+      1 +
+      0.0045 * Math.sin(this.breath * 1.13 + 0.4) +
+      0.003 * Math.sin(this.breath * 2.71 + 1.9) +
+      0.0015 * Math.sin(this.breath * 0.47 + 2.3);
     for (const [id, node] of this.engineVoices) {
       const anchor = Math.max(1, ENGINE_SAMPLE_ANCHORS[id]);
       const pulses = ENGINE_SAMPLE_PULSES[id] ?? 1;
@@ -964,8 +1011,18 @@ export class CarAudio {
     // boucle s'entend beaucoup moins — c'est le souffle irrégulier d'un vrai
     // moteur, pas un volume qui bouge.
     const breath =
-      1 + 0.04 * Math.sin(this.breath * 0.83) + 0.02 * Math.sin(this.breath * 1.97 + 1.3);
+      1 +
+      0.04 * Math.sin(this.breath * 0.83) +
+      0.02 * Math.sin(this.breath * 1.97 + 1.3) +
+      0.015 * Math.sin(this.breath * 2.63 + 0.7);
     if (this.sampleBus) this.sampleBus.gain.setTargetAtTime(this.sampleFade * breath, now, 0.06);
+    if (this.sampleDrive && this.sampleMakeup) {
+      // Même loi que le prototype d'écoute : le grain monte avec la charge et
+      // le régime, la sortie compense pour garder le niveau perçu.
+      const drive = 1 + throttle * 0.35 + rpmFactor * 0.25;
+      this.sampleDrive.gain.setTargetAtTime(drive, now, 0.06);
+      this.sampleMakeup.gain.setTargetAtTime(1 / (1 + 0.18 * (drive - 1)), now, 0.06);
+    }
     if (this.sampleFilter) {
       // La base du filtre vient de la voix du moteur : un flat-6 reste plus
       // clair qu'un V8, même quand les deux jouent une boucle proche.
