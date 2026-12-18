@@ -24,6 +24,13 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # Le test de livraison audio mesure les prises avec numpy/scipy/soundfile
+      # et joue les MP3 dans un Chromium émulé en iPhone.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python3 -m pip install --quiet numpy scipy soundfile
+      - run: npx --no-install playwright install --with-deps chromium
       - run: npm test
       - run: npm run build
         env:
