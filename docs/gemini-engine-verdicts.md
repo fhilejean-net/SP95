@@ -63,3 +63,24 @@ Modèles : le premier passage a utilisé `gemini-3-flash-preview` (14 véhicules
 - `npm test -- --run` : 249/249 tests passés (dont `tests/audioDelivery.test.ts` : format MP3, stabilité des 67 prises, maintien 3 000 tr/min ×16, montée 1 000→8 000 ×16, auto-test, lecture mobile émulée).
 - `npm run build` : OK.
 - Simulateur de `audio-preview.html` contrôlé dans Chromium headless émulé iPhone 13 : banque v12 chargée (8 prises), 1 puis 2 sources actives pendant la montée en régime, drive 1,11→1,20, aucun message d'erreur.
+
+## Passage 3 — écoute de chaque prise reconstruite (18 décembre 2026)
+
+Chaque prise finale a été envoyée **séparément** à l'API Gemini, sans révéler la voiture ni le régime, avec une consigne demandant si l'extrait contient de la musique, une voix, une montée en régime, un changement de vitesse, et s'il s'agit d'un moteur tenu à régime constant (verdict `garde` / `a_corriger`). Les 68 extraits (67 prises de banque + le kart) ont reçu une réponse. Le seul modèle disponible ce jour-là était `gemini-3.5-flash-lite` : les modèles forts (`gemini-3.5-flash`, `gemini-3.8-flash`, `gemini-3.6-flash`) répondaient 429 ou 503 (quota gratuit épuisé), et `gemini-2.5-flash` répondait 404. Les verdicts bruts sont donc ceux d'un modèle léger, peu discriminant et incohérent entre deux appels.
+
+Résultats :
+
+- **0 musique ni voix** signalée sur les 68 prises.
+- **7 nouvelles prises `i6`** (BMW M Coupé `XwL8KdiaN1I`) : toutes « garde », moteur seul, stable, 8–10/10. En sonde isolée, le même modèle avait pourtant parlé de « musique » sur `i6_3000` et `i6_6000` avant de répondre « garde » au passage complet ; le spectrogramme de la source ne montre aucune ligne mélodique, seulement le drone moteur et ses harmoniques.
+- **9 refus** (`v12_4000`, `flat6_8000`, `rotary_3000`, `i4na_3000`, `i4na_4000`, `k24_4000`, `v10_5000`, `v10_8000`, `kart`) : les mesures réelles de ces prises donnent une dérive ≤ 0,6 %, une plage ≤ 1,6 % et un niveau minimal ≥ 0,65 (kart : 0,97), donc aucune n'est instable ou non conforme. Ces refus sont attribués à l'incohérence du modèle léger et n'ont pas conduit à modifier les prises.
+
+Ce que cette passe a réellement permis de trancher : l'ancienne banque `i6` (R34 `GWgYGT9IM4E` et Skyline `96H5NNx74rQ`) contenait bien une musique de fond, visible sur le spectrogramme (lignes mélodiques ondulantes 500–2 300 Hz superposées au moteur) et signalée par Gemini ; elle a été entièrement remplacée par la banque BMW M Coupé. Les prises `v8gt` hautes (3 000–6 000), `k24_2000`, `flat6_4000`, `flat6_8000` et `rotary_7000` ont aussi été reconstruites proprement (verrouillage sur un sous-harmonique ou parasite corrigé).
+
+Contrôles après reconstruction (`scripts/verify-engine-delivery.py`, configuration complète) :
+
+- 67 prises / 70 MP3 valides, `ok: true`, aucune erreur.
+- Fréquence de chaque prise dans ±6 % de l'ancrage, sans valeur aberrante ; pire dérive 0,71 %, pire écart début/fin 0,99 %, pire plage 2,08 %, pire niveau minimal 0,48.
+- Ralenti V12 maintenu 6 s : 107 images, erreur 0,07 %, plage 1,11 %, dérive 0,0 %, niveau minimal 0,73, CV d'amplitude 0,057.
+- Montées 1 000→8 000 tr/min : les 16 voitures restent à 100 % dans ±20 % du régime demandé.
+- Auto-test : refuse un glissando, une mauvaise hauteur, une montée en régime, un changement de rapport et un ralenti qui varie.
+- Modulations artificielles retirées de `src/game/audio.ts` et du simulateur `public/audio-preview.html` ; le mélange reste un fondu logarithmique à puissance constante avec alignement de phase.

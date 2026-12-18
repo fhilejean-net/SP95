@@ -66,6 +66,7 @@ MAX_TAKE_MEDIAN_ERROR = 1.2
 MAX_TAKE_DRIFT = 0.75
 MAX_TAKE_ENDS = 1.0
 MAX_TAKE_SPREAD = 2.2
+MAX_TAKE_OUTLIER = 0.25
 MIN_TAKE_CONF = 1.0
 MIN_TAKE_RMSMIN = 0.45
 MIN_TAKE_FUND_AMP = 0.20
@@ -77,6 +78,13 @@ MAX_HOLD_ERROR = 1.5
 MAX_HOLD_SPREAD = 3.0
 MAX_HOLD_DRIFT = 1.0
 MIN_HOLD_RMSMIN = 0.30
+# Ralenti tenu du V12 : plusieurs secondes sans dérive, oscillation ni bougé.
+IDLE_DUR_S = 6.0
+MAX_IDLE_ERROR = 1.2
+MAX_IDLE_SPREAD = 2.0
+MAX_IDLE_DRIFT = 0.8
+MIN_IDLE_RMSMIN = 0.45
+MAX_IDLE_AMP_CV = 0.12
 NON_BANK_SAMPLES = ('kart', 'bikeIdle', 'bikeRev')
 
 
@@ -428,9 +436,11 @@ def analyze_take(y, sr, f_exp):
         return {'fail': 'piste perdue', 'frames': int(len(tr)), 'dur': round(dur, 3)}
     t_all, f_all, c_all = tr.T
     pct_all = f_all / f_exp * 100.0
-    good = (np.abs(pct_all - 100.0) < 4.0) & (c_all >= 0.35)
+    # Tolérance ±6 % : un changement de rapport de 5 % doit entrer dans les
+    # mesures au lieu d'être masqué comme un simple bruit de piste.
+    good = (np.abs(pct_all - 100.0) < 6.0) & (c_all >= 0.35)
     if int(np.sum(good)) < max(5, len(tr) // 2):
-        good = np.abs(pct_all - 100.0) < 6.0
+        good = np.abs(pct_all - 100.0) < 8.0
     if int(np.sum(good)) < 5:
         return {'fail': 'piste perdue', 'frames': int(len(tr)), 'dur': round(dur, 3)}
     t = t_all[good]
@@ -479,6 +489,8 @@ def take_stability_errors(sid, m):
         out.append(f"{sid}: hauteur qui oscille de {m['spread_pct']} %")
     if m['conf'] < MIN_TAKE_CONF:
         out.append(f"{sid}: confiance de piste {m['conf']} trop faible")
+    if m['outlier_frac'] > MAX_TAKE_OUTLIER:
+        out.append(f"{sid}: {round(100 * m['outlier_frac'])} % des trames hors du palier")
     if m['rmsmin'] < MIN_TAKE_RMSMIN:
         out.append(f"{sid}: trou de niveau dans la prise ({m['rmsmin']})")
     if m['fund_amp'] < MIN_TAKE_FUND_AMP or m['fund_prom'] < MIN_TAKE_FUND_PROM:
@@ -488,9 +500,9 @@ def take_stability_errors(sid, m):
     return out
 
 
-def synthesize_hold(car, bank, buffers, anchors, pulses):
-    """Maintien à 3 000 tr/min avec le même fondu et le même alignement que le jeu."""
-    n_total = int(SR * HOLD_DUR_S)
+def synthesize_hold(car, bank, buffers, anchors, pulses, rpm=HOLD_RPM, dur_s=HOLD_DUR_S):
+    """Maintien à régime fixe avec le même fondu et le même alignement que le jeu."""
+    n_total = int(SR * dur_s)
     block = int(0.010 * SR)
     out = np.zeros(n_total)
     active_mask = np.zeros(n_total, dtype=bool)
@@ -500,7 +512,7 @@ def synthesize_hold(car, bank, buffers, anchors, pulses):
     cursor = 0
     for b in range((n_total + block - 1) // block):
         n = min(block, n_total - cursor)
-        mix = engine_sample_mix(layers, anchors, HOLD_RPM, bias)
+        mix = engine_sample_mix(layers, anchors, rpm, bias)
         ref_phase = 0.0
         best_gain = -1.0
         for voice in mix:
@@ -539,8 +551,8 @@ def synthesize_hold(car, bank, buffers, anchors, pulses):
     return out, active_mask
 
 
-def measure_hold(car, y, active, bank_pulses):
-    """Stabilité de la hauteur pendant un maintien à 3 000 tr/min.
+def measure_hold(car, y, active, bank_pulses, rpm=HOLD_RPM, dur_s=HOLD_DUR_S):
+    """Stabilité de la hauteur et du niveau pendant un maintien à régime fixe.
 
     La hauteur attendue est celle que le jeu produit réellement : régime ×
     allumages de la banque × biais de la voiture. La piste fine par pics
@@ -548,13 +560,13 @@ def measure_hold(car, y, active, bank_pulses):
     même quand les harmoniques hautes sont faibles (K24, birotor).
     """
     bias = car.get('bias', 1.0)
-    f_exp = HOLD_RPM * bank_pulses * bias / 60.0
+    f_exp = rpm * bank_pulses * bias / 60.0
     tr = fine_pitch_track(y, SR, f_exp, frame=0.30, hop=0.05, tol=TAKE_TOL)
     if len(tr) < 12:
         return None
     t_all, f_all, c_all = tr.T
     pct_all = f_all / f_exp * 100.0
-    good = (t_all >= 0.5) & (t_all <= HOLD_DUR_S - 0.2) & (c_all >= 0.35) & (np.abs(pct_all - 100.0) < 4.0)
+    good = (t_all >= 0.5) & (t_all <= dur_s - 0.2) & (c_all >= 0.35) & (np.abs(pct_all - 100.0) < 4.0)
     if int(np.sum(good)) < 8:
         return None
     t = t_all[good]
@@ -566,12 +578,14 @@ def measure_hold(car, y, active, bank_pulses):
         [np.sqrt(np.mean(y[i:i + win] ** 2)) for i in range(0, len(y) - win + 1, win) if np.any(active[i:i + win])]
     )
     rmsmin = float(rmsf.min() / (np.median(rmsf) + 1e-12)) if len(rmsf) else 0.0
+    amp_cv = float(np.std(rmsf) / (np.mean(rmsf) + 1e-12)) if len(rmsf) else 9.0
     return {
         'frames': int(len(t)),
         'median_error_pct': round(abs(float(np.median(fg)) - 100.0), 2),
         'spread_pct': round(float(np.percentile(fg, 95) - np.percentile(fg, 5)), 2),
         'drift_pct': round(drift, 2),
         'rmsmin': round(rmsmin, 2),
+        'amp_cv': round(amp_cv, 3),
     }
 
 
@@ -581,8 +595,15 @@ def self_test():
     t = np.arange(int(2.5 * sr)) / sr
     rng = np.random.default_rng(7)
 
-    def tone(f0, glide=0.0):
+    def tone(f0, glide=0.0, rev=0.0, step=None):
         f = f0 * (1.0 + glide * t / t[-1])
+        if rev:
+            u = (t - t[-1] / 2) / 0.32
+            f = f * (1.0 + rev * np.exp(-0.5 * u * u))
+        if step is not None:
+            # Changement de rapport (ou de vitesse) en plein milieu : la note
+            # saute d'un coup au lieu de tenir le palier.
+            f = np.where(t < t[-1] * 0.5, f, f * step)
         ph = 2 * np.pi * np.cumsum(f) / sr
         y = np.zeros_like(t)
         for k, a in enumerate([1.0, 0.55, 0.35, 0.22, 0.15, 0.1], start=1):
@@ -602,12 +623,22 @@ def self_test():
     wrong = tone(160.0)
     m_wrong = analyze_take(wrong, sr, f_exp)
     e_wrong = take_stability_errors('fausse', m_wrong)
-    ok = (not e_clean) and bool(e_bad) and bool(e_wrong)
+    # Coup de gaz au milieu d'un maintien : la hauteur monte puis revient.
+    rev = tone(f_exp, rev=0.14)
+    m_rev = analyze_take(rev, sr, f_exp)
+    e_rev = take_stability_errors('coup de gaz', m_rev)
+    # Changement de rapport (ou de vitesse) : la hauteur saute de 5 %.
+    gear = tone(f_exp, step=0.95)
+    m_gear = analyze_take(gear, sr, f_exp)
+    e_gear = take_stability_errors('changement de rapport', m_gear)
+    ok = (not e_clean) and bool(e_bad) and bool(e_wrong) and bool(e_rev) and bool(e_gear)
     out = {
         'ok': ok,
         'clean_errors': e_clean,
         'unstable_errors': e_bad,
         'wrong_pitch_errors': e_wrong,
+        'rev_errors': e_rev,
+        'gear_errors': e_gear,
         'clean_metrics': m_clean,
     }
     print(json.dumps(out, ensure_ascii=False))
@@ -738,6 +769,37 @@ def main():
         if metrics['max_jump_pct'] > 100.0 * MAX_BIN_JUMP:
             errors.append(f"{cid}: saut de hauteur de {metrics['max_jump_pct']} % en montée")
 
+    # 2 bis. Ralenti tenu du V12 : régulier sur plusieurs secondes, sans
+    # dérive de hauteur ni variation de niveau.
+    idle_report = None
+    v12_car = next((c for c in cars if c['bank'] == 'v12' and c['id'] == 'aventador'), None)
+    if v12_car is None:
+        v12_car = next((c for c in cars if c['bank'] == 'v12'), None)
+    if v12_car is not None and 'v12' in banks and all(sid in buffers for sid in banks['v12']):
+        idle_rpm = float(v12_car.get('idle', 850.0))
+        idle_ids = banks['v12']
+        idle_y, idle_active = synthesize_hold(
+            v12_car, idle_ids, buffers, anchors, pulses, rpm=idle_rpm, dur_s=IDLE_DUR_S
+        )
+        idle_m = measure_hold(
+            v12_car, idle_y, idle_active, pulses[idle_ids[0]], rpm=idle_rpm, dur_s=IDLE_DUR_S
+        )
+        if idle_m is None:
+            errors.append("ralenti V12 illisible")
+        else:
+            idle_report = {'car': v12_car['id'], 'bank': 'v12', 'rpm': round(idle_rpm, 1), **idle_m}
+            cid = v12_car['id']
+            if idle_m['median_error_pct'] > MAX_IDLE_ERROR:
+                errors.append(f"{cid}: ralenti V12 à {idle_m['median_error_pct']} % de la cible")
+            if idle_m['spread_pct'] > MAX_IDLE_SPREAD:
+                errors.append(f"{cid}: ralenti V12 qui oscille de {idle_m['spread_pct']} %")
+            if abs(idle_m['drift_pct']) > MAX_IDLE_DRIFT:
+                errors.append(f"{cid}: ralenti V12 qui dérive de {idle_m['drift_pct']} %")
+            if idle_m['rmsmin'] < MIN_IDLE_RMSMIN:
+                errors.append(f"{cid}: trou de niveau au ralenti V12 ({idle_m['rmsmin']})")
+            if idle_m['amp_cv'] > MAX_IDLE_AMP_CV:
+                errors.append(f"{cid}: niveau du ralenti V12 irrégulier (CV {idle_m['amp_cv']})")
+
     out = {
         'ok': not errors,
         'errors': errors,
@@ -745,6 +807,7 @@ def main():
         'worst_take': {k: round(v, 3) for k, v in worst_take.items()},
         'takes': len(take_metrics),
         'holds': hold_reports,
+        'idle_hold': idle_report,
         'samples': len(samples),
         'cars': reports,
     }

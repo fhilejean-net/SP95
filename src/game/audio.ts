@@ -182,8 +182,6 @@ export class CarAudio {
   private sampleFade = 0;
   /** 0..1 : présence des prises, pour baisser la synthèse sans baisser le son. */
   private synthFade = 0;
-  /** Temps de la respiration lente des prises, en secondes. */
-  private breath = 0;
   private toneEdgeGain: GainNode | null = null;
   private driveGain: GainNode | null = null;
   private makeupGain: GainNode | null = null;
@@ -907,37 +905,18 @@ export class CarAudio {
     // anciennes s'éteignent quand elles en sortent. Deux sources actives au
     // plus : c'est ce qui tient sur un téléphone sans saccader.
     const loadedSamples = new Set(this.engineBuffers.keys());
-    // Le fondu entre les deux prises glisse lentement (±0,22) : à régime
-    // constant, ce sont deux enregistrements qui se relaient, pas un seul qui
-    // répète. Deux boucles de longueurs différentes ne se retrouvent jamais
-    // ensemble au même moment.
-    this.breath += dt;
-    // Trois sinusoïdes de périodes non multiples : le fondu entre les deux
-    // prises voisines ne revient pas sur le même rythme, donc le bouclage de
-    // 2,5 s ne s'entend pas comme un battement régulier.
-    const drift =
-      0.5 * Math.sin(this.breath * 0.44 + 0.9) +
-      0.3 * Math.sin(this.breath * 0.79 + 2.1) +
-      0.2 * Math.sin(this.breath * 0.27 + 0.4);
-    // Micro-variation de hauteur commune aux prises : le régime ne gèle jamais
-    // au hertz près, ce qui rend la répétition de boucle inaudible. Trois
-    // termes (≈±0,9 %) cassent la périodicité sans faire glisser la note.
-    const wobble =
-      1 +
-      0.0045 * Math.sin(this.breath * 1.13 + 0.4) +
-      0.003 * Math.sin(this.breath * 2.71 + 1.9) +
-      0.0015 * Math.sin(this.breath * 0.47 + 2.3);
+    // Aucune modulation artificielle : à régime constant, chaque prise tourne
+    // à sa vitesse réelle et le fondu reste fixe. La stabilité vient des
+    // enregistrements eux-mêmes, pas d'une respiration ou d'un vibrato ajouté.
     for (const [id, node] of this.engineVoices) {
       const anchor = Math.max(1, ENGINE_SAMPLE_ANCHORS[id]);
       const pulses = ENGINE_SAMPLE_PULSES[id] ?? 1;
-      node.rate = node.targetRate * wobble;
+      node.rate = node.targetRate;
       node.phase =
         (node.phase + 2 * Math.PI * ((anchor * pulses) / 60) * node.rate * dt) % (2 * Math.PI);
       node.source.playbackRate.setTargetAtTime(node.rate, now, 0.025);
     }
-    const sampleVoices = tune.samples
-      ? engineSampleMix(tune.samples, rpm, loadedSamples, drift)
-      : [];
+    const sampleVoices = tune.samples ? engineSampleMix(tune.samples, rpm, loadedSamples) : [];
     // Phase de référence : celle de la prise déjà en cours la plus forte, ou 0
     // (début de cycle, les fichiers sont alignés en phase) si aucune ne joue.
     // Une nouvelle prise démarre à cette phase : le fondu additionne deux
@@ -968,7 +947,7 @@ export class CarAudio {
         const source = ctx.createBufferSource();
         source.buffer = buffer;
         source.loop = true;
-        source.playbackRate.value = voice.rate * wobble;
+        source.playbackRate.value = voice.rate;
         const gain = ctx.createGain();
         gain.gain.value = 0;
         source.connect(gain);
@@ -978,7 +957,7 @@ export class CarAudio {
           source,
           gain,
           norm: this.engineNorms.get(id) ?? 1,
-          rate: voice.rate * wobble,
+          rate: voice.rate,
           targetRate: voice.rate,
           phase: referencePhase,
         };
@@ -1006,16 +985,8 @@ export class CarAudio {
       limiterCut;
     const sampleTarget = Math.min(1, sampleLoad) * sampleLevel;
     this.sampleFade += (sampleTarget - this.sampleFade) * Math.min(1, dt * 4);
-    // Respiration lente : deux sinusoïdes de périodes non multiples, ±0,3 dB.
-    // Un régime stable ne rejoue donc jamais exactement le même niveau, et la
-    // boucle s'entend beaucoup moins — c'est le souffle irrégulier d'un vrai
-    // moteur, pas un volume qui bouge.
-    const breath =
-      1 +
-      0.04 * Math.sin(this.breath * 0.83) +
-      0.02 * Math.sin(this.breath * 1.97 + 1.3) +
-      0.015 * Math.sin(this.breath * 2.63 + 0.7);
-    if (this.sampleBus) this.sampleBus.gain.setTargetAtTime(this.sampleFade * breath, now, 0.06);
+    // Le niveau suit seulement la charge, sans respiration artificielle.
+    if (this.sampleBus) this.sampleBus.gain.setTargetAtTime(this.sampleFade, now, 0.06);
     if (this.sampleDrive && this.sampleMakeup) {
       // Même loi que le prototype d'écoute : le grain monte avec la charge et
       // le régime, la sortie compense pour garder le niveau perçu.
@@ -1031,13 +1002,10 @@ export class CarAudio {
       // qui distingue une accélération d'un lever de pied, plus encore que le
       // volume.
       const sampleCutoff =
-        (base +
-          throttle * 4800 +
-          rpmFactor * (2200 + throttle * 4200) +
-          tune.engineLevel * 260) *
-        // Le timbre respire lui aussi : le haut du spectre se promène de
-        // quelques pour cent, sur une période qui n'est pas celle des boucles.
-        (1 + 0.05 * Math.sin(this.breath * 0.61 + 0.7));
+        base +
+        throttle * 4800 +
+        rpmFactor * (2200 + throttle * 4200) +
+        tune.engineLevel * 260;
       this.sampleFilter.frequency.setTargetAtTime(
         Math.min(16000, Math.max(700, sampleCutoff)),
         now,

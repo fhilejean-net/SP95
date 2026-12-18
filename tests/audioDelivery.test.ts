@@ -27,10 +27,12 @@ import {
  *    1 000 → 8 000 tr/min sont simulés avec le fondu et l'alignement de phase
  *    du jeu. La hauteur mesurée doit rester stable au maintien, suivre le
  *    régime sans erreur ni saut en montée, et aucun raccord de boucle ne doit
- *    claquer ou trouer le niveau.
- * 4. L'auto-test du vérificateur refuse une prise qui glisse en hauteur ou qui
- *    n'est pas sur le palier attendu, et la lecture réelle est contrôlée dans
- *    un navigateur mobile émulé (70 MP3 décodés, 12 lectures effectives).
+ *    claquer ou trouer le niveau. Le ralenti du V12 est tenu six secondes de
+ *    plus : hauteur et niveau doivent rester réguliers.
+ * 4. L'auto-test du vérificateur refuse une prise qui glisse en hauteur, un
+ *    coup de gaz en plein maintien, un changement de rapport ou une prise qui
+ *    n'est pas sur le palier attendu ; la lecture réelle est contrôlée dans un
+ *    navigateur mobile émulé (70 MP3 décodés, 12 lectures effectives).
  * Un échec ici fait échouer `npm test`, donc la livraison.
  */
 
@@ -167,6 +169,17 @@ test('chaque voiture monte de 1 000 à 8 000 tr/min sans saut de hauteur ni claq
       drift_pct: number;
       rmsmin: number;
     }[];
+    idle_hold: {
+      car: string;
+      bank: string;
+      rpm: number;
+      frames: number;
+      median_error_pct: number;
+      spread_pct: number;
+      drift_pct: number;
+      rmsmin: number;
+      amp_cv: number;
+    } | null;
     samples: number;
     cars: {
       car: string;
@@ -217,6 +230,31 @@ test('chaque voiture monte de 1 000 à 8 000 tr/min sans saut de hauteur ni claq
     assert.ok(Math.abs(hold.drift_pct) <= 1.0, `${hold.car} : dérive de ${hold.drift_pct} % à 3 000 tr/min`);
     assert.ok(hold.rmsmin >= 0.3, `${hold.car} : trou de niveau à 3 000 tr/min (${hold.rmsmin})`);
   }
+  // Ralenti du V12 tenu six secondes : régulier en hauteur comme en niveau.
+  assert.ok(report.idle_hold, 'le ralenti V12 doit être mesuré');
+  assert.equal(report.idle_hold.car, 'aventador');
+  assert.equal(report.idle_hold.bank, 'v12');
+  assert.ok(report.idle_hold.frames >= 60, `ralenti V12 : ${report.idle_hold.frames} trames`);
+  assert.ok(
+    report.idle_hold.median_error_pct <= 1.2,
+    `ralenti V12 à ${report.idle_hold.median_error_pct} % de la cible`,
+  );
+  assert.ok(
+    report.idle_hold.spread_pct <= 2.0,
+    `ralenti V12 : oscillation de ${report.idle_hold.spread_pct} %`,
+  );
+  assert.ok(
+    Math.abs(report.idle_hold.drift_pct) <= 0.8,
+    `ralenti V12 : dérive de ${report.idle_hold.drift_pct} %`,
+  );
+  assert.ok(
+    report.idle_hold.rmsmin >= 0.45,
+    `ralenti V12 : trou de niveau (${report.idle_hold.rmsmin})`,
+  );
+  assert.ok(
+    report.idle_hold.amp_cv <= 0.12,
+    `ralenti V12 : niveau irrégulier (CV ${report.idle_hold.amp_cv})`,
+  );
   // Garde-fous de qualité : aucun raccord ne doit produire de transitoire ou
   // de trou, et chaque voiture doit monter de 1 000 à 8 000 tr/min avec une
   // hauteur médiane fidèle au régime, une pente de 1 et sans saut d'octave.
@@ -269,6 +307,8 @@ test("l'auto-test refuse une prise instable ou à la mauvaise hauteur", () => {
     clean_errors: string[];
     unstable_errors: string[];
     wrong_pitch_errors: string[];
+    rev_errors: string[];
+    gear_errors: string[];
   };
   try {
     report = JSON.parse(run.stdout.trim().split('\n').pop() ?? '');
@@ -284,6 +324,11 @@ test("l'auto-test refuse une prise instable ou à la mauvaise hauteur", () => {
     `la dérive en hauteur doit être signalée : ${report.unstable_errors.join(', ')}`,
   );
   assert.ok(report.wrong_pitch_errors.length > 0, 'une prise à la mauvaise hauteur doit être refusée');
+  assert.ok(report.rev_errors.length > 0, 'un coup de gaz en plein maintien doit être refusé');
+  assert.ok(
+    report.gear_errors.some((msg) => msg.includes('dérive') || msg.includes('écart')),
+    `un changement de rapport doit être signalé : ${report.gear_errors.join(', ')}`,
+  );
 });
 
 test('les prises se lisent dans un navigateur mobile émulé', () => {

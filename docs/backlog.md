@@ -98,13 +98,13 @@ commit hash so the history stays readable.
   capture strip shows a left and a right corner with mirrored chevrons.
   *Cycle 14:* `9d5f926` — Panneaux gauche/droite différenciés, tests des directions et atlas contrôlé ; tsc, 114 tests et build ok
 
-- [x] ~~**The debug surface is declared twice**~~ — `S`. `window.__sp95` is a seventy-field object
-  literal plus a hand-written type literal, and they have already drifted: `replayState` was
-  added to one and not the other, leaving `tsc` red on `main`. Derive the global type from the
-  object itself so a field cannot compile out of sync.
-  *Done when:* the hand-written type block in `src/main.ts` is gone, the window type is derived
-  with `typeof`, and `npx tsc --noEmit` plus `npm test` pass.
+- [x] ~~**The debug surface is declared twice**~~ — `S`. `window.__sp95` is a seventy-field object literal plus a hand-written type literal, and they have already drifted: `replayState` was added to one and not the other, leaving `tsc` red on `main`. Derive the global type from the object itself so a field cannot compile out of sync.
+  *Done when:* the hand-written type block in `src/main.ts` is gone, the window type is derived with `typeof`, and `npx tsc --noEmit` plus `npm test` pass.
   *Cycle 15:* `e0b60f5` — Type global dérivé de la surface exposée ; tsc, 114 tests et build ok
+
+- [x] ~~**Engine takes rebuilt from steady passes without music or voice**~~ — `L`. Re-cut the 67 engine takes from passages actually held at constant rpm, drop any source with music, voice, revving or gear change, update anchors/loudness trims, remove artificial modulations, and harden automatic delivery checks.
+  *Done when:* `scripts/verify-engine-delivery.py` reports 0 error on all takes with sweeps at 100 % within ±20 %, the V12 idle hold passes, `npm test`, `npx tsc --noEmit` and `npm run build` pass, and the preview + credits + Gemini verdicts are updated.
+  *Livraison 18/12/2026 :* banque `i6` remplacée par BMW M Coupé propre (R34/Skyline à musique jetées), `v8gt`/`k24_2000`/`flat6_4000,8000`/`rotary_7000` reconstruites, modulations retirées, vérif ±6 % + ralenti V12 + auto-test, 68 verdicts `gemini-3.5-flash-lite` consignés.
 
 ## Ideas (not scheduled)
 
