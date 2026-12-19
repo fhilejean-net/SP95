@@ -42,9 +42,12 @@ Chaque prise est rendue à régime exactement constant par le modèle suivant :
 
 La boucle contient un nombre entier de cycles d'allumage (multiple de 24) : la
 fondamentale tombe sur une raie exacte et le raccord est continu, sans fondu
-ni claquement. Chaque prise dure 2,9 à 3,2 s ; les 29 prises sont
+ni claquement. Chaque prise dure 2,88 à 3,20 s ; les 29 prises sont
 `v12-950, 2000…8000`, `flat6-900, 2000…8000`, `v8-900, 2000…6000` et
 `rotary-900, 2000…5000, 7000, 8000`. Leur ancrage vaut exactement le palier.
+Le générateur est `scripts/synth-engine-banks.py` (numpy, scipy, soundfile et
+ffmpeg avec libmp3lame) ; son rendu est déterministe et reproduit les fichiers
+livrés.
 
 ## Banques enregistrées
 

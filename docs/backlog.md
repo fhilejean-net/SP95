@@ -112,7 +112,7 @@ commit hash so the history stays readable.
 
 - [x] ~~**Quatre banques moteur synthétisées hors ligne (V12, flat-6, V8, birotor)**~~ — `L`. Après la livraison du 19/12, l'écoute en jeu ne montrait presque aucun changement : la 911 jouait toujours un klaxon transposé, la RS7 un drone sombre, les V12 et la RX-7 des timbres stridents et bruités, faute de vrais paliers tenus dans les sources. Remplacer les prises des quatre banques rejetées par une synthèse source-filtre périodique (allumages par tour, modes résonants fixes, bruits synchronisés, sous-ordres), mises à jour des ancrages, sonies, crédits et aperçu.
   *Done when:* `scripts/verify-engine-delivery.py` ne signale aucune erreur sur les 70 prises, les 16 voitures montent de 1 000 à 8 000 tr/min dans ±20 %, `npm test`, `npx tsc --noEmit` et `npm run build` passent, et les crédits indiquent clairement que ces quatre banques sont synthétisées.
-  *Livraison 19/12/2026 :* 29 prises synthétisées (boucle multiple de 24 cycles d'allumage, fondamentale exacte, aucun échantillon enregistré) ; `flat6` sans klaxon, `v8` éclairci dans les médiums, `v12` et `rotary` assagis dans l'aigu et rendus périodiques ; crédits, README, index et aperçu mis à jour ; `verify-engine-delivery.py` 0 erreur.
+  *Livraison 19/12/2026 :* 29 prises synthétisées (boucle multiple de 24 cycles d'allumage, fondamentale exacte, aucun échantillon enregistré), générateur versionné `scripts/synth-engine-banks.py` ; `flat6` sans klaxon, `v8` éclairci dans les médiums, `v12` et `rotary` assagis dans l'aigu et rendus périodiques ; crédits, README, index et aperçu mis à jour ; `verify-engine-delivery.py` 0 erreur.
 
 ## Ideas (not scheduled)
 
