@@ -36,7 +36,8 @@ Chaque prise est rendue à régime exactement constant par le modèle suivant :
   éviter un sifflement tenu ;
 - une dispersion de combustion : gigue et poids croc/compression décorrélés,
   3 % d'allumages faibles et 1,5 % forts, forme de la compression qui respire
-  lentement (second noyau plus long) ;
+  lentement (noyau de compression plus long, atténué quand le poids de
+  compression est renforcé) ;
 - des couches de bruit d'échappement, d'admission et d'air synchronisées sur
   les allumages (bruits d'air et mécaniques réduits de 30 %, modes du bruit
   mécanique abaissés, rafale d'allumage moins large), les sous-harmoniques de

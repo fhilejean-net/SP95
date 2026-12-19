@@ -60,7 +60,7 @@ Modèles : le premier passage a utilisé `gemini-3-flash-preview` (14 véhicules
 ## Contrôles automatiques
 
 - `npx tsc --noEmit` : OK.
-- `npm test -- --run` : 249/249 tests passés (dont `tests/audioDelivery.test.ts` : format MP3, stabilité des 67 prises, maintien 3 000 tr/min ×16, montée 1 000→8 000 ×16, auto-test, lecture mobile émulée).
+- `npm test` : 249/249 tests passés (dont `tests/audioDelivery.test.ts` : format MP3, stabilité des 67 prises, maintien 3 000 tr/min ×16, montée 1 000→8 000 ×16, auto-test, lecture mobile émulée).
 - `npm run build` : OK.
 - Simulateur de `audio-preview.html` contrôlé dans Chromium headless émulé iPhone 13 : banque v12 chargée (8 prises), 1 puis 2 sources actives pendant la montée en régime, drive 1,11→1,20, aucun message d'erreur.
 
@@ -118,7 +118,7 @@ Les 29 prises synthétisées livrées par `28452d4`/`ebaba05` (`v12`, `flat6`, `
 
 ### Protocole
 
-- Extrait de 6,0 s : la prise bouclée deux fois (comme dans le jeu), WAV mono 44,1 kHz, niveau normalisé à 0,9 avant envoi (`inline_data`).
+- Extrait de 6,0 s : la prise (2,88–3,20 s) répétée bout à bout puis tronquée à 6,0 s, WAV mono 44,1 kHz, niveau normalisé à 0,9 avant envoi (`inline_data`).
 - Consigne neutre, identique pour tous les extraits : décrire le son en 2 ou 3 phrases (timbre, hauteur, stabilité, bruit de fond, défauts), dire s'il ressemble à un moteur de voiture réel enregistré ou à un son fabriqué par ordinateur, puis donner une note « Réalisme : X/10 » (10 = indiscernable d'un vrai moteur enregistré, 1 = clairement artificiel). La consigne ne propose ni « strident » ni « vaisseau spatial » : ces mots ne sortent que si le modèle les emploie spontanément.
 - Décodage glouton (`temperature 0`, `topK 1`, `topP 1`) : vérifié plus stable qu'avec `temperature 0,2` sur le même extrait.
 - Modèle `gemini-3.5-flash-lite` : 3 appels indépendants par prise (29 × 3 = 87 votes pour les prises synthétisées ; 12 × 3 = 36 votes pour les références réelles). Les modèles forts (`gemini-3.5-flash` et `gemini-3.6/3.7/3.8-flash`) répondaient 429 (quota gratuit de 20 requêtes/jour épuisé) ; `gemini-3.1-flash-lite` a servi de second contrôle.
@@ -128,8 +128,8 @@ Les 29 prises synthétisées livrées par `28452d4`/`ebaba05` (`v12`, `flat6`, `
 - **Le modèle ne distingue pas les prises synthétisées des vraies** : moyenne 5,40/10 (écart-type 2,40) pour les 87 votes synthétisés contre 5,03/10 (écart-type 2,72) pour les 36 votes des 12 références réelles. Les références réelles obtiennent de 1,0 (`v10-8000`, 1–1–1 sur trois votes : « cri aigu et strident », « sirène ») à 8,33 (`v8gt-3000`, 8–9–8).
 - **Forte variabilité d'un appel à l'autre** : avec le même extrait et la même consigne, la note d'une prise varie de 1 à 6 points (`v12-8000` : [2, 8, 8] ; `v8-6000` : [3, 4, 9] ; `v12-4000` : [3, 3, 2]). Les 3 votes par prise ne lissent qu'en partie ce bruit ; les écarts de moins de 1,5 point entre deux versions ne sont pas significatifs.
 - **« Vaisseau spatial » : 0 vote sur 87** pour les prises synthétisées (et 0 sur 36 pour les références). **« Strident » : 1 vote sur 87** pour les prises synthétisées, contre **5 sur 36** pour les références réelles.
-- Défauts cités sur les prises synthétisées (votes sur 87) : souffle, bruit de fond ou vent (17), sifflement (10), timbre métallique (18), et surtout « manque de dynamique / de variations / de complexité organique », « texture lisse / linéaire / trop stable », « simulation informatique ».
-- Le second modèle, `gemini-3.1-flash-lite`, note presque tout 1–3/10 : les références réelles `v8gt-3000` 3/10 et `i6-3000` 1/10, les prises synthétisées 1–3/10. Il n'est donc pas discriminant et ne sert que de contrôle de vocabulaire (0 « strident », 0 « sifflement », 0 « vaisseau spatial » sur les 29 prises corrigées).
+- Défauts cités sur les prises synthétisées (votes sur 87) : « souffle » (18), « bruit de fond » (47), « vent » (4) — souffle ou vent : 21 votes —, « sifflement » (10), timbre « métallique » (18), et surtout « manque de dynamique / de variations / de complexité organique », « texture lisse / linéaire / trop stable », « simulation informatique ».
+- Le second modèle, `gemini-3.1-flash-lite`, note les 29 prises corrigées 1–3/10 (moyenne 2,69). Il ne sert que de contrôle de vocabulaire sur ces prises (0 « strident », 0 « sifflement », 0 « vaisseau spatial »), pas de mesure de réalisme : ses notes ne couvrent pas les prises de référence avec la consigne neutre.
 
 ### Paliers signalés sur la version synthétisée initiale (`28452d4`)
 
@@ -182,20 +182,21 @@ En repartant du rendu initial (celui qui obtient la meilleure moyenne) sans touc
 - **modes aigus amortis** : au-dessus de 1 kHz, Q multiplié par 0,65 (fins les modes tenus à Q 5–7) → moins de sifflement et de timbre métallique ;
 - **bruits aigus réduits** : gains `air` et `mech` ×0,70, modes du bruit mécanique abaissés (Q 2,5–3,5 au lieu de 4–6) et plafonnés plus bas (7 kHz / 8 kHz), plancher large de la rafale d'allumage 0,12 → 0,08 → moins de souffle et de « vent » ;
 - **respiration lente aléatoire périodique** : les trois sinusoïdes de période fixe sont remplacées par des sommes de sinusoïdes de fréquences entières (k cycles par boucle) → plus de « wow » cyclique reconnaissable, raccord toujours continu ;
-- **dispersion de combustion** : 3 % d'allumages faibles (×0,84–0,92) et 1,5 % forts (×1,08–1,15), poids croc/compression décorrélés (±7 %), forme de la compression qui « respire » (second noyau plus long dopé par la modulation lente, ±10 %), gigue des sous-harmoniques 0,03 → 0,04 → moins lisse, plus organique ;
+- **dispersion de combustion** : 3 % d'allumages faibles (×0,84–0,92) et 1,5 % forts (×1,08–1,15), poids croc/compression décorrélés (±7 %), forme de la compression qui « respire » (second noyau plus long atténué quand le poids de compression est renforcé, ±10 %), gigue des sous-harmoniques 0,03 → 0,04 → moins lisse, plus organique ;
 - **excitation directe** 0,10 → 0,12 (plus de grain mécanique en avant des modes) ;
 - **sonies remesurées** par `scripts/analyze-engine-audio.py` : les 73 corrections sont mises à jour à la nouvelle échelle (la médiane de biais a bougé de 0,24 dB avec les nouvelles prises) ; l'écart de sonie après correction est de 1,2 dB.
 
 ### Réécoute après correction (v4)
 
-- **`v12`, réécoutée en entier** (8 prises × 3 votes `gemini-3.5-flash-lite`, mêmes extraits et consigne) : moyenne **6,33/10** contre **5,71/10** avant. Détail avant → après : `v12_950` 5,00 → 6,33 ; `v12_2000` 8,33 → 7,00 ; `v12_3000` 6,67 → 9,00 ; `v12_4000` 2,67 → 6,00 ; `v12_5000` 5,00 → 4,67 ; `v12_6000` 6,33 → 7,00 ; `v12_7000` 5,67 → 6,33 ; `v12_8000` 6,00 → 4,33. `v12_8000` (4,33) et `v12_5000` (4,67) restent sous 5 ; le 8000 est signalé pour un « sifflement aigu persistant » sur deux votes.
+- **`v12`, réécoutée en entier** (8 prises × 3 votes `gemini-3.5-flash-lite`, mêmes extraits et consigne) : moyenne **6,33/10** contre **5,71/10** avant. Détail avant → après : `v12_950` 5,00 → 6,33 ; `v12_2000` 8,33 → 7,00 ; `v12_3000` 6,67 → 9,00 ; `v12_4000` 2,67 → 6,00 ; `v12_5000` 5,00 → 4,67 ; `v12_6000` 6,33 → 7,00 ; `v12_7000` 5,67 → 6,33 ; `v12_8000` 6,00 → 4,33. `v12_8000` (4,33) et `v12_5000` (4,67) restent sous 5 ; le 8000 est signalé par deux votes pour un « sifflement aigu » en arrière-plan (6/10 et 4/10).
+- **Nuance sur le gain V12** : +0,62 point reste sous le seuil de variabilité de 1,5 point défini plus haut ; la moyenne globale n'est donc qu'indicative. Les évolutions individuelles nettes sont `v12_4000` (+3,33), `v12_3000` (+2,33), `v12_8000` (−1,67) et `v12_2000` (−1,33) ; les autres restent dans le bruit.
 - **`flat6`** : `flat6_2000` 4,00 → 6,67 (3 votes) ; `flat6_3000` et `flat6_4000` n'ont reçu qu'un vote chacun après correction (3/10 et 4/10) avant l'épuisement du quota quotidien de `gemini-3.5-flash-lite` (500 requêtes/jour, réinitialisation le lendemain).
-- **Les 29 prises corrigées** ont été écoutées une fois par `gemini-3.1-flash-lite` : notes 1–3/10 (moyenne 2,69), aucune mention de « strident », « sifflement » ni « vaisseau spatial ». Ce modèle notant aussi les références réelles 1–3/10, c'est un contrôle de non-régression, pas une mesure de réalisme.
-- **Limite assumée** : les 18 prises corrigées de `flat6`, `v8` et `rotary` n'ont pas pu être réécoutées par `gemini-3.5-flash-lite` avant le quota ; elles reposent sur les contrôles objectifs ci-dessous et sur l'écoute `gemini-3.1-flash-lite`. La comparaison complète avant/après reste à refaire le lendemain si l'on veut fixer la note de chaque prise.
+- **Les 29 prises corrigées** ont été écoutées une fois par `gemini-3.1-flash-lite` : notes 1–3/10 (moyenne 2,69), aucune mention de « strident », « sifflement » ni « vaisseau spatial ». Ce modèle n'est pas discriminant ; c'est un contrôle de vocabulaire, pas une mesure de réalisme.
+- **Limite assumée** : sur les 14 paliers les plus signalés (moyenne ≤ 4,67), seuls `v12_4000` et `flat6_2000` disposent de 3 votes après correction et `flat6_3000`/`flat6_4000` d'un seul ; les 18 prises corrigées de `flat6`, `v8` et `rotary` n'ont pas pu être réécoutées par `gemini-3.5-flash-lite` avant l'épuisement du quota. Elles reposent sur les contrôles objectifs ci-dessous et sur l'écoute `gemini-3.1-flash-lite`. La comparaison complète avant/après reste à refaire quand le quota sera revenu, en particulier pour `v12_8000` (sifflement aigu résiduel) et `flat6_3000` (3/10 sur un unique vote).
 
 ### Contrôles automatiques après correction
 
 - `scripts/verify-engine-delivery.py` : 70 prises valides, `ok: true`, 0 erreur ; pire dérive 0,66 %, pire écart début/fin 0,96 %, pire plage 2,01 %, pire niveau minimal 0,48, pire raccord `join_hf` 0,43 / saut 1,93 / bord 0,36 ; ralenti V12 tenu 6 s : erreur 0,00 %, plage 0,13 %, dérive 0,00 %, niveau minimal 0,80, CV d'amplitude 0,072 (contre 0,082 avant).
-- `npx tsc --noEmit` : OK. `npm test -- --run` : 249/249 tests passés (dont `tests/audioDelivery.test.ts`, qui lance `verify-engine-delivery.py` et la lecture mobile émulée). `npm run build` : OK.
+- `npx tsc --noEmit` : OK. `npm test` : 249/249 tests passés (dont `tests/audioDelivery.test.ts`, qui lance `verify-engine-delivery.py` et la lecture mobile émulée). `npm run build` : OK.
 - Le générateur versionné `scripts/synth-engine-banks.py` reproduit à l'octet près les 29 WAV et les 29 MP3 livrés (MD5 comparés).
 - `public/audio-preview.html` (table `DATA`, 73 sonies), `src/game/engineSamples.ts` (73 corrections), `public/audio/engines/CREDITS.md` et `README.md` sont à jour.
