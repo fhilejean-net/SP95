@@ -84,3 +84,24 @@ Contrôles après reconstruction (`scripts/verify-engine-delivery.py`, configura
 - Montées 1 000→8 000 tr/min : les 16 voitures restent à 100 % dans ±20 % du régime demandé.
 - Auto-test : refuse un glissando, une mauvaise hauteur, une montée en régime, un changement de rapport et un ralenti qui varie.
 - Modulations artificielles retirées de `src/game/audio.ts` et du simulateur `public/audio-preview.html` ; le mélange reste un fondu logarithmique à puissance constante avec alignement de phase.
+
+## Passage 4 — écoute des prises reconstruites (19 décembre 2026)
+
+Après l'écoute en jeu qui a rejeté six banques (RX-7 « cartoon » avec des sons qui commencent et s'arrêtent, 911 contenant de la musique, Trueno avec des bruits parasites, RS7 « vaisseau spatial », V12 trop stridents, CR-Z « tracteur »), les 43 prises de ces six banques (41 reconstruites plus `v12-950` et `v12-2000`, conservées) ont été renvoyées **séparément** à l'API Gemini, avec la consigne exigeante du passage 3 : musique, voix, parasites, tenue, timbre (catégories `cartoon`, `vaisseau_spatial`, `tracteur`, `strident`, `naturel`…) et note sur 10.
+
+Modèles : `gemini-3.8-flash` et `gemini-3.6-flash` ont répondu `503` (forte demande). Les 43 réponses ont été obtenues avec `gemini-3-flash-preview` (26 prises) et `gemini-3.5-flash-lite` (17 prises). Huit réponses de `gemini-3-flash-preview` sont tronquées avant la note (JSON verbeux coupé à 800 jetons) ; elles portent au moins sur musique, voix et parasites.
+
+Résultats :
+
+- **0 musique et 0 voix** signalées sur les 43 prises ; 36 réponses vont jusqu'au champ tenue, toutes « stable » (les 7 autres sont tronquées avant).
+- `gemini-3-flash-preview` est uniformément sévère : sur ses 18 réponses complètes, notes 1–3, timbre `vaisseau_spatial` (11), `electronique` (6), `strident` (1), et « clic de boucle » presque systématique. Il note aussi `v12-950` (timbre `tracteur`, non modifiée) et `v12-2000` (`strident`, non modifiée). Les mesures contredisent le clic de boucle : sur les prises neuves, l'énergie haute fréquence au raccord est égale à celle des 4 ms qui précèdent et suivent (exemple `flat6-5000` : 0,089 au raccord contre 0,090 avant et 0,090 après ; ancienne prise : 0,071 contre 0,060 et 0,071), et `verify-engine-delivery.py` relève au pire `join_hf` 0,72, saut 1,93, bord 0,36. Ces verdicts ne départagent donc pas les banques.
+- `gemini-3.5-flash-lite` note « naturel » 8–9/10 douze prises reconstruites : `flat6-8000` 9, `i4na-3000` 8, `i4na-6000` 9, `i4na-7000` 8, `k24-800` 8, `k24-3000` 8, `k24-4000` 8, `k24-5000` 8, `rotary-900` 8, `rotary-4000` 8, `rotary-7000` 8, `v8-5000` 9. Le même modèle note 8–9 les prises inchangées de référence (`v10-3000` 8, `i6-3000` 9, `v8gt-3000` 8, `i4civic-3000` 9, `kart` 8) mais 4 `v10-5000` (« artéfacts de boucle »).
+- Points faibles signalés par le modèle léger, à vérifier à l'oreille : `rotary-2000` (2, `strident`), `rotary-3000` (4, souffle et parasites), `rotary-8000` (6), `v8-900` (2, `grave`, souffle), `v8-6000` (1, `electronique`).
+- Les autres prises n'ont été notées que par `gemini-3-flash-preview` (1–3) ou ont une réponse tronquée : leur timbre après transposition reste le risque principal de cette passe, en particulier les paliers hauts du flat-6 (prise à 4 788 tr/min transposée ×0,42–0,63), de la RX-7 (prise à 1 651 tr/min transposée ×4,2–4,85) et de la CR-Z (paliers empruntés à la MX-5, faute de palier K24 stable).
+
+Contrôles automatiques après reconstruction (19 décembre 2026) :
+
+- 70 prises / 73 MP3 valides, `ok: true`, aucune erreur.
+- Pire prise : dérive 0,69 %, écart début/fin 0,99 %, plage 2,07 %, niveau minimal 0,48. Pire raccord : `join_hf` 0,72, saut 1,93, bord 0,36.
+- Ralenti V12 maintenu 6 s : 107 images, erreur 0,07 %, plage 1,11 %, dérive 0,0 %, niveau minimal 0,73.
+- `npm run audio:verify` : 4/4 tests passés (format MP3, stabilité des 70 prises et montées des 16 voitures, auto-test, lecture mobile émulée avec 73 lecteurs dans l'aperçu).

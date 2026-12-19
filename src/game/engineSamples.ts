@@ -11,14 +11,16 @@
  * commencent sur la même phase du fondamental. Sa hauteur réelle est mesurée :
  * c'est cet ancrage, et non le nom du fichier, qui règle la vitesse de lecture.
  *
- * Dix banques couvrent le V12 (Murciélago pour l'Aventador et l'Apollo), le
- * flat-6 (911 GT3 RS), le V8 (M3 GTR pour la RS7), le V8 compressé de la Ford
- * GT40 (Mustang Mach 1), le six en ligne (BMW M Coupé pour la Supra et la R34),
- * le birotor (RX-7), trois familles de quatre-cylindres (Kona pour la Civic, la
- * i20 N et la Yaris ; MX-5 pour la Trueno ; Civic Type R FL5 pour la CR-Z)
- * et le V10 atmosphérique (Audi R8 et Huracán Performante pour la F1). Chaque
- * prise dure 2,0 à 3,4 s : au ralenti comme en charge, le motif met plusieurs
- * secondes avant de revenir.
+ * Dix banques couvrent le V12 (Murciélago pour l'Aventador et l'Apollo,
+ * égalisé pour adoucir l'aigu), le flat-6 (911 GT3 RS 991 et ralenti
+ * 718 Cayman GT4 pour la 911), le V8 (BMW M6 et ralenti Audi RS4 pour la RS7),
+ * le V8 compressé de la Ford GT40 (Mustang Mach 1), le six en ligne (BMW M Coupé
+ * pour la Supra et la R34), le birotor (RX-7), trois familles de
+ * quatre-cylindres (Kona pour la Civic, la i20 N et la Yaris ; MX-5 pour la
+ * Trueno et les paliers de la CR-Z ; ralenti CR-Z Spoon pour la CR-Z) et le V10
+ * atmosphérique (Audi R8 et Huracán Performante pour la F1). Chaque prise dure
+ * 2,0 à 3,8 s : au ralenti comme en charge, le motif met plusieurs secondes
+ * avant de revenir.
  *
  * Les prises de kart et de moto restent les boucles de vinish.dev.
  *
@@ -39,14 +41,14 @@ import type { CarId } from './cars.ts';
 /** Une banque = une architecture, avec ses prises et ses allumages par tour. */
 export const ENGINE_BANKS = {
   v12: { pulses: 6, rpms: [950, 2000, 3000, 4000, 5000, 6000, 7000, 8000] },
-  flat6: { pulses: 3, rpms: [2000, 3000, 4000, 5000, 6000, 7000, 8000] },
+  flat6: { pulses: 3, rpms: [900, 2000, 3000, 4000, 5000, 6000, 7000, 8000] },
   v8: { pulses: 4, rpms: [900, 2000, 3000, 4000, 5000, 6000] },
   // V8 5,4 L à compresseur de la Ford GT40 : quatre allumages par tour.
   v8gt: { pulses: 4, rpms: [900, 2000, 3000, 4000, 5000, 6000] },
   i6: { pulses: 3, rpms: [850, 2000, 3000, 4000, 5000, 6000, 7000] },
-  rotary: { pulses: 2, rpms: [2000, 3000, 4000, 5000, 7000, 8000] },
+  rotary: { pulses: 2, rpms: [900, 2000, 3000, 4000, 5000, 7000, 8000] },
   i4civic: { pulses: 2, rpms: [800, 2000, 3000, 4000, 5000, 6000] },
-  i4na: { pulses: 2, rpms: [2000, 3000, 4000, 5000, 6000, 7000, 8000] },
+  i4na: { pulses: 2, rpms: [850, 2000, 3000, 4000, 5000, 6000, 7000, 8000] },
   // Quatre cylindres atmosphérique K24 de la CR-Z : deux allumages par tour.
   k24: { pulses: 2, rpms: [800, 2000, 3000, 4000, 5000, 6000] },
   // V10 atmosphérique de la Lamborghini Huracán Performante (banque F1) : cinq allumages par tour.
@@ -96,29 +98,30 @@ const MEASURED_BANK_RPM: Readonly<Record<EngineBankId, Readonly<Record<number, n
   v12: {
     950: 946.8,
     2000: 1999.5,
-    3000: 3000.1,
-    4000: 4001.1,
-    5000: 5008.8,
-    6000: 6008.5,
-    7000: 6998.6,
-    8000: 8008.9,
+    3000: 2999.7,
+    4000: 4000.6,
+    5000: 5005.6,
+    6000: 5998.3,
+    7000: 6997.9,
+    8000: 8007.4,
   },
   flat6: {
-    2000: 2005.8,
-    3000: 3009.8,
-    4000: 3999.9,
-    5000: 4988.7,
-    6000: 5986.1,
-    7000: 6985.1,
-    8000: 7998.7,
+    900: 899.5,
+    2000: 2000.0,
+    3000: 3000.1,
+    4000: 3998.8,
+    5000: 4997.5,
+    6000: 5997.6,
+    7000: 6999.9,
+    8000: 7998.2,
   },
   v8: {
-    900: 896.0,
-    2000: 1997.7,
-    3000: 3001.5,
-    4000: 3995.9,
-    5000: 4997.7,
-    6000: 5995.8,
+    900: 900.5,
+    2000: 1996.5,
+    3000: 2994.9,
+    4000: 3994.1,
+    5000: 4990.6,
+    6000: 5989.8,
   },
   v8gt: {
     900: 899.7,
@@ -138,12 +141,13 @@ const MEASURED_BANK_RPM: Readonly<Record<EngineBankId, Readonly<Record<number, n
     7000: 6999.1,
   },
   rotary: {
-    2000: 2000.2,
-    3000: 2998.1,
-    4000: 3997.4,
-    5000: 4999.1,
-    7000: 6997.9,
-    8000: 7993.9,
+    900: 900.3,
+    2000: 1996.0,
+    3000: 2996.1,
+    4000: 3995.4,
+    5000: 4994.1,
+    7000: 6992.8,
+    8000: 7996.4,
   },
   i4civic: {
     800: 800.1,
@@ -154,21 +158,22 @@ const MEASURED_BANK_RPM: Readonly<Record<EngineBankId, Readonly<Record<number, n
     6000: 5998.7,
   },
   i4na: {
-    2000: 2003.3,
-    3000: 2999.0,
-    4000: 4009.0,
-    5000: 4998.1,
-    6000: 6001.6,
-    7000: 7002.3,
-    8000: 8004.2,
+    850: 845.1,
+    2000: 1997.0,
+    3000: 3003.8,
+    4000: 4000.8,
+    5000: 5001.9,
+    6000: 5983.8,
+    7000: 6901.5,
+    8000: 8003.3,
   },
   k24: {
-    800: 800.1,
-    2000: 2011.5,
-    3000: 3007.9,
-    4000: 4006.7,
-    5000: 5005.0,
-    6000: 6011.7,
+    800: 801.8,
+    2000: 1999.2,
+    3000: 3005.1,
+    4000: 4009.5,
+    5000: 5018.3,
+    6000: 6001.4,
   },
   v10: {
     2500: 2506.8,
@@ -229,76 +234,79 @@ export const ENGINE_SAMPLE_PULSES: Readonly<Record<EngineSampleId, number>> = pu
  * mesure pour rester audible sur le haut-parleur d'un téléphone.
  */
 export const ENGINE_SAMPLE_LOUDNESS_TRIMS: Readonly<Record<EngineSampleId, number>> = {
-  flat6_2000: 0.844,
-  flat6_3000: 0.808,
-  flat6_4000: 0.974,
-  flat6_5000: 0.924,
-  flat6_6000: 0.882,
-  flat6_7000: 0.846,
-  flat6_8000: 0.827,
-  i4civic_2000: 1.480,
-  i4civic_3000: 1.242,
-  i4civic_4000: 1.173,
-  i4civic_5000: 1.148,
-  i4civic_6000: 1.127,
-  i4civic_800: 1.411,
-  i4na_2000: 1.077,
-  i4na_3000: 1.109,
-  i4na_4000: 1.073,
-  i4na_5000: 1.038,
-  i4na_6000: 1.003,
-  i4na_7000: 0.976,
-  i4na_8000: 0.960,
-  i6_2000: 1.212,
-  i6_3000: 1.154,
-  i6_4000: 1.123,
-  i6_5000: 1.117,
-  i6_6000: 1.103,
-  i6_7000: 1.101,
+  flat6_2000: 1.045,
+  flat6_3000: 0.987,
+  flat6_4000: 0.938,
+  flat6_5000: 0.889,
+  flat6_6000: 0.850,
+  flat6_7000: 0.811,
+  flat6_8000: 0.796,
+  flat6_900: 0.993,
+  i4civic_2000: 1.423,
+  i4civic_3000: 1.191,
+  i4civic_4000: 1.125,
+  i4civic_5000: 1.102,
+  i4civic_6000: 1.081,
+  i4civic_800: 1.354,
+  i4na_2000: 1.038,
+  i4na_3000: 1.122,
+  i4na_4000: 0.990,
+  i4na_5000: 0.963,
+  i4na_6000: 0.989,
+  i4na_7000: 0.954,
+  i4na_8000: 0.978,
+  i4na_850: 1.059,
+  i6_2000: 1.162,
+  i6_3000: 1.107,
+  i6_4000: 1.077,
+  i6_5000: 1.072,
+  i6_6000: 1.058,
+  i6_7000: 1.056,
   i6_850: 1.500,
-  k24_2000: 1.235,
-  k24_3000: 1.147,
-  k24_4000: 1.112,
-  k24_5000: 1.094,
-  k24_6000: 1.108,
-  k24_800: 0.987,
-  kart: 1.163,
-  bikeIdle: 1.408,
-  bikeRev: 1.103,
-  rotary_2000: 1.003,
-  rotary_3000: 0.937,
-  rotary_4000: 0.902,
-  rotary_5000: 0.865,
-  rotary_7000: 0.857,
-  rotary_8000: 0.854,
-  v10_2500: 1.004,
-  v10_3000: 0.987,
-  v10_4000: 0.973,
-  v10_5000: 0.954,
-  v10_6000: 0.947,
-  v10_7000: 0.924,
-  v10_8000: 0.901,
-  v10_9000: 0.896,
-  v12_2000: 1.031,
-  v12_3000: 1.000,
-  v12_4000: 0.972,
-  v12_5000: 0.939,
-  v12_6000: 0.907,
-  v12_7000: 0.875,
-  v12_8000: 0.835,
-  v12_950: 1.103,
-  v8_2000: 1.001,
-  v8_3000: 0.933,
-  v8_4000: 0.892,
-  v8_5000: 0.868,
-  v8_6000: 0.849,
-  v8_900: 1.351,
-  v8gt_2000: 1.109,
-  v8gt_3000: 1.073,
-  v8gt_4000: 1.031,
-  v8gt_5000: 0.994,
-  v8gt_6000: 0.960,
-  v8gt_900: 1.244,
+  k24_2000: 1.085,
+  k24_3000: 1.089,
+  k24_4000: 1.043,
+  k24_5000: 0.999,
+  k24_6000: 0.932,
+  k24_800: 1.215,
+  kart: 1.115,
+  bikeIdle: 1.351,
+  bikeRev: 1.058,
+  rotary_2000: 1.012,
+  rotary_3000: 0.945,
+  rotary_4000: 0.896,
+  rotary_5000: 0.852,
+  rotary_7000: 0.806,
+  rotary_8000: 0.800,
+  rotary_900: 1.083,
+  v10_2500: 0.963,
+  v10_3000: 0.946,
+  v10_4000: 0.933,
+  v10_5000: 0.915,
+  v10_6000: 0.908,
+  v10_7000: 0.886,
+  v10_8000: 0.865,
+  v10_9000: 0.859,
+  v12_2000: 0.989,
+  v12_3000: 1.029,
+  v12_4000: 1.001,
+  v12_5000: 0.967,
+  v12_6000: 0.938,
+  v12_7000: 0.909,
+  v12_8000: 0.863,
+  v12_950: 1.058,
+  v8_2000: 1.104,
+  v8_3000: 1.079,
+  v8_4000: 1.043,
+  v8_5000: 1.045,
+  v8_6000: 1.030,
+  v8_900: 1.181,
+  v8gt_2000: 1.064,
+  v8gt_3000: 1.029,
+  v8gt_4000: 0.990,
+  v8gt_5000: 0.953,
+  v8gt_6000: 0.921,
+  v8gt_900: 1.193,
 };
 
 
@@ -356,17 +364,18 @@ function bankProfile(bank: EngineBankId, options: BankProfileOptions = {}): Engi
 /**
  * Le choix de la banque par voiture.
  *
- * - V12 : Aventador et Apollo sur la banque du Murciélago V12 ; l'Apollo est
- *   4 % plus haut.
- * - V8 : RS7 sur la banque BMW M3 GTR (ralenti Maserati) ; Ford GT sur la
+ * - V12 : Aventador et Apollo sur la banque du Murciélago V12, égalisée pour
+ *   adoucir l'aigu ; l'Apollo est 3 % plus bas.
+ * - V8 : RS7 sur la banque BMW M6 (ralenti Audi RS4 Milltek) ; Ford GT sur la
  *   banque de la Ford GT40 à compresseur (Mustang Mach 1 et ralenti Galaxie).
  *   La synthèse ajoute le souffle du compresseur du Ford.
  * - Six : Supra et R34 sur une banque de BMW M Coupé six en ligne, enregistrée
  *   sans musique ni voix ; les vidéos R34 et Supra d'origine en contenaient et
- *   ont été jetées. Le flat-6 de la 911 prend la banque d'une 911 GT3 RS.
+ *   ont été jetées. Le flat-6 de la 911 prend la banque d'une 911 GT3 RS (991)
+ *   et le ralenti d'une 718 Cayman GT4.
  * - Quatre : FK8, i20 N et Yaris sur la banque Hyundai Kona (ralenti arrêt
- *   moteur) ; Trueno sur la banque MX-5 ; CR-Z sur la banque Civic Type R FL5
- *   Tomei (ralenti Peugeot).
+ *   moteur) ; Trueno sur la banque MX-5 ; CR-Z sur le ralenti de la CR-Z à
+ *   échappement Spoon et les paliers de la MX-5, faute de paliers K24 stables.
  * - V10 : F1 sur la banque Audi R8 et Huracán Performante (V10 atmosphérique),
  *   faute de paliers stables dans l'enregistrement Red Bull-Cosworth.
  * - Rotatif : RX-7 et RX-7 Veilside sur la banque RX-7 birotor.
@@ -374,7 +383,7 @@ function bankProfile(bank: EngineBankId, options: BankProfileOptions = {}): Engi
  */
 export const ENGINE_SAMPLE_PROFILES: Record<CarId, EngineSampleProfile> = {
   aventador: bankProfile('v12'),
-  apollo: bankProfile('v12', { rateBias: 1.04 }),
+  apollo: bankProfile('v12', { rateBias: 0.97 }),
   rs7: bankProfile('v8'),
   gt40: bankProfile('v8gt'),
   '911': bankProfile('flat6'),

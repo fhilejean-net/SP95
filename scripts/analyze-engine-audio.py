@@ -1,6 +1,6 @@
 """Mesure les boucles de moteur : sonie, niveau utile et raccord.
 
-Sert à vérifier que les 67 prises (plus le kart et la moto) ont le même niveau
+Sert à vérifier que les 70 prises (plus le kart et la moto) ont le même niveau
 perçu, que leur ancrage correspond bien au fondamental d'allumage et que la
 boucle ne claque pas.
 Usage : python3 scripts/analyze-engine-audio.py

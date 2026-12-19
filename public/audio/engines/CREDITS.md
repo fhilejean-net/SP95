@@ -18,8 +18,11 @@ ont été écartées pour la même raison. Chaque prise est assemblée à partir
 morceaux stables recalés en hauteur et en phase, égalisés en niveau, rééchantillonnés
 sur la hauteur cible, puis bouclée par **repli continu** (fondu enchaîné entre le
 début et la suite de la prise) et tournée pour que toutes les prises d'une
-banque démarrent sur la même phase du fondamental. Chaque prise dure 2,0 à
-3,4 s et est encodée en **MP3 mono 44,1 kHz**, format décodable par tous les
+banque démarrent sur la même phase du fondamental. Les prises V12
+(Murciélago) sont ré-égalisées en boucle fermée — shelf aigu −6 dB au-dessus de
+1,3 kHz, shelf grave +6 dB sous 200 Hz et peaking −4 dB à 2,8 kHz (Q 1,2) —
+pour adoucir un timbre devenu trop strident sans casser le raccord. Chaque
+prise dure 2,0 à 3,8 s et est encodée en **MP3 mono 44,1 kHz**, format décodable par tous les
 navigateurs, iOS compris. Sa hauteur réelle est mesurée après encodage : le jeu
 s'en sert d'ancrage pour la lire au régime demandé.
 
@@ -28,10 +31,11 @@ et les ralentis manquants viennent d'un enregistrement propre dédié :
 
 - `v12` : Lamborghini Murciélago V12 à échappement Fi (Wikimedia Commons,
   `iyWtAgi6R-s`), pour l'Aventador et l'Apollo.
-- `flat6` : Porsche 911 GT3 RS (`hpwTF8TXcaA`) et 911 GT3 RS (991)
-  (`otznJ2rBoks`), Wikimedia Commons.
-- `v8` : BMW M3 GTR (`r4qL2wTGcFM`, Wikimedia Commons) et ralenti Maserati
-  GranTurismo (Freesound 585215, CC0).
+- `flat6` : Porsche 911 GT3 RS (991) (`otznJ2rBoks`) pour 2 000–8 000 tr/min et
+  ralenti Porsche 718 Cayman GT4 à échappement Kline (`eRgQS0tGlPI`), Wikimedia
+  Commons.
+- `v8` : BMW M6 (`ra-Or83tFGk`) pour 2 000–6 000 tr/min et ralenti Audi RS4 à
+  échappement Milltek (`ujv2iRp8MYw`), Wikimedia Commons.
 - `v8gt` : Ford Mustang Mach 1 2021 (`HydyGJGAOrw`, Wikimedia Commons) et
   ralenti Ford Galaxie 1968 (Freesound 49643).
 - `i6` : BMW M Coupé six en ligne (`XwL8KdiaN1I`, Wikimedia Commons,
@@ -41,9 +45,11 @@ et les ralentis manquants viennent d'un enregistrement propre dédié :
 - `i4civic` : Hyundai Kona moteur statique (Freesound 845610) et ralenti
   « Stop Engine » (Freesound 160443), pour la FK8, la i20 N et la Yaris.
 - `i4na` : Mazda MX-5 Miata (`wKeTXxwpkS0`, Wikimedia Commons), pour la Trueno.
-- `k24` : Honda Civic Type R FL5 à échappement Tomei (`c_Hkf8Z6LYM`, Wikimedia
-  Commons) pour 2 000–6 000 tr/min et ralenti Peugeot 2006 (Freesound 811898,
-  CC0).
+- `k24` : ralenti Honda CR-Z à échappement Spoon (`8ZjcIQ35UhY`, Wikimedia
+  Commons) et paliers Mazda MX-5 Miata (`wKeTXxwpkS0`), seuls passages tenus à
+  régime constant trouvés après recherche sur Commons et Freesound (les
+  enregistrements Civic Type R FL5, Accord, Prelude et S2000 ne contiennent que
+  des ralentis ou des montées en régime).
 - `v10` : Audi R8 (Freesound 457733) et Lamborghini Huracán Performante Fi
   Exhaust (`p4F3h9Q5Lpo`, Wikimedia Commons), pour la F1.
 
@@ -88,24 +94,22 @@ ou `/SP95/audio-preview.html` sur GitHub Pages).
 | Banque | Voiture enregistrée | Auteur | Source |
 | --- | --- | --- | --- |
 | `v12` | Lamborghini Murciélago avec échappement Fi | FiExhaust (YouTube) | [Murciélago](https://commons.wikimedia.org/wiki/File:Lamborghini_Murci%C3%A9lago_with_Fi_Exhaust_-_engine_and_exhaust_sound_(YouTube_iyWtAgi6R-s).opus) |
-| `flat6` | Porsche 911 GT3 RS ; 911 GT3 RS (991) | NEW CARS 2015 Official (YouTube) ; Automotion Media (YouTube) | [GT3 RS](https://commons.wikimedia.org/wiki/File:Porsche_911_GT3_RS_-_engine_and_exhaust_sound_(YouTube_hpwTF8TXcaA).opus) ; [GT3 RS 991](https://commons.wikimedia.org/wiki/File:Porsche_911_GT3_RS_(991)_-_engine_and_exhaust_sound_(YouTube_otznJ2rBoks).opus) |
-| `v8` | BMW M3 GTR | Binar Yustanto (YouTube) | [M3 GTR](https://commons.wikimedia.org/wiki/File:BMW_M3_GTR_-_engine_and_exhaust_sound_(YouTube_r4qL2wTGcFM).opus) |
+| `flat6` | Porsche 911 GT3 RS (991) ; Porsche 718 Cayman GT4 à échappement Kline | Automotion Media (YouTube) ; Kline Innovation (YouTube) | [GT3 RS 991](https://commons.wikimedia.org/wiki/File:Porsche_911_GT3_RS_(991)_-_engine_and_exhaust_sound_(YouTube_otznJ2rBoks).opus) ; [718 Cayman GT4 Kline](https://commons.wikimedia.org/wiki/File:Porsche_718_Cayman_GT4_with_Kline_exhaust_-_engine_and_exhaust_sound_(YouTube_eRgQS0tGlPI).opus) |
+| `v8` | BMW M6 ; Audi RS4 à échappement Milltek | MDS Sportcar (YouTube) ; RAUDI TT Racing (YouTube) | [BMW M6](https://commons.wikimedia.org/wiki/File:BMW_M6_-_engine_and_exhaust_sound_(YouTube_ra-Or83tFGk).opus) ; [RS4 Milltek](https://commons.wikimedia.org/wiki/File:Audi_RS4_with_Milltek_exhaust_-_engine_and_exhaust_sound_(YouTube_ujv2iRp8MYw).opus) |
 | `v8gt` | Ford Mustang Mach 1 (2021) | LSX632 Performance (YouTube) | [Mustang Mach 1](https://commons.wikimedia.org/wiki/File:Ford_Mustang_Mach_1_(2021)_-_engine_and_exhaust_sound_(YouTube_HydyGJGAOrw).opus) |
 | `i6` | BMW M Coupé (six en ligne) | Team HQ Autosport Racing (YouTube) | [BMW M Coupé](https://commons.wikimedia.org/wiki/File:BMW_M_Coup%C3%A9_-_engine_and_exhaust_sound_(YouTube_XwL8KdiaN1I).opus) |
 | `rotary` | Mazda RX-7 | Taz Ringer (YouTube) | [RX-7](https://commons.wikimedia.org/wiki/File:Mazda_RX-7_-_engine_and_exhaust_sound_(YouTube_4z0y1H2REvE).opus) |
 | `i4na` | Mazda MX-5 Miata | Ride in Japan (YouTube) | [MX-5](https://commons.wikimedia.org/wiki/File:Mazda_MX-5_Miata_-_engine_and_exhaust_sound_(YouTube_wKeTXxwpkS0).opus) |
-| `k24` | Honda Civic Type R FL5 à échappement Tomei | Wishlist Project (YouTube) | [Civic FL5 Tomei](https://commons.wikimedia.org/wiki/File:Honda_Civic_Type_R_FL5_with_Tomei_exhaust_-_engine_and_exhaust_sound_(YouTube_c_Hkf8Z6LYM).opus) |
+| `k24` | Honda CR-Z à échappement Spoon ; Mazda MX-5 Miata (paliers) | GT-Racing (YouTube) ; Ride in Japan (YouTube) | [CR-Z Spoon](https://commons.wikimedia.org/wiki/File:Honda_CR-Z_with_Spoon_exhaust_-_engine_and_exhaust_sound_(YouTube_8ZjcIQ35UhY).opus) ; [MX-5](https://commons.wikimedia.org/wiki/File:Mazda_MX-5_Miata_-_engine_and_exhaust_sound_(YouTube_wKeTXxwpkS0).opus) |
 | `v10` | Lamborghini Huracán Performante à échappement Fi | FiExhaust (YouTube) | [Huracán Performante](https://commons.wikimedia.org/wiki/File:Lamborghini_Hurac%C3%A1n_Performante_with_Fi_Exhaust_system_-_engine_and_exhaust_sound_(YouTube_p4F3h9Q5Lpo).opus) |
 
 ## Voitures — Freesound
 
 | Banque | Enregistrement | Auteur | Licence | Source |
 | --- | --- | --- | --- | --- |
-| `v8` | Maserati GranTurismo, ralenti (585215) | myeclecticself | CC0 | [freesound.org/s/585215](https://freesound.org/s/585215/) |
 | `v8gt` | 68 Galaxie tailpipe idle (49643) | acousticmirror | Attribution | [freesound.org/s/49643](https://freesound.org/s/49643/) |
 | `i4civic` | Hyundai Kona, moteur statique 3 000 tr/min (845610) | KVV_Audio | Attribution | [freesound.org/s/845610](https://freesound.org/s/845610/) |
 | `i4civic` | Stop Engine (160443) | henrique85n | Attribution | [freesound.org/s/160443](https://freesound.org/s/160443/) |
-| `k24` | 2006 Peugeot Engine Sound (811898) | sounds_from_palestine | CC0 | [freesound.org/s/811898](https://freesound.org/s/811898/) |
 | `v10` | Audi R8 Idling Reving Backfire (457733) | Jonas_Jocys | Attribution | [freesound.org/s/457733](https://freesound.org/s/457733/) |
 
 ## Kart et moto — vinish.dev
@@ -121,19 +125,18 @@ Trois boucles de la bibliothèque **Car Engine Loops** de
 ## Crédits
 
 > Engine recordings from Wikimedia Commons, CC BY 3.0: Lamborghini Murciélago
-> with Fi Exhaust by FiExhaust; Porsche 911 GT3 RS by NEW CARS 2015 Official,
-> Porsche 911 GT3 RS (991) by Automotion Media; BMW M3 GTR by Binar Yustanto;
-> Ford Mustang Mach 1 (2021) by LSX632 Performance; BMW M Coupé by Team HQ
-> Autosport Racing; Mazda RX-7 by Taz Ringer; Mazda MX-5 Miata by Ride in
-> Japan; Honda Civic Type R FL5 with Tomei exhaust by Wishlist Project;
-> Lamborghini Huracán Performante with Fi Exhaust system by FiExhaust.
+> with Fi Exhaust by FiExhaust; Porsche 911 GT3 RS (991) by Automotion Media,
+> Porsche 718 Cayman GT4 with Kline exhaust by Kline Innovation; BMW M6 by MDS
+> Sportcar, Audi RS4 with Milltek exhaust by RAUDI TT Racing; Ford Mustang
+> Mach 1 (2021) by LSX632 Performance; BMW M Coupé by Team HQ Autosport
+> Racing; Mazda RX-7 by Taz Ringer; Mazda MX-5 Miata by Ride in Japan; Honda
+> CR-Z with Spoon exhaust by GT-Racing; Lamborghini Huracán Performante with
+> Fi Exhaust system by FiExhaust.
 >
-> Engine recordings from Freesound: Maserati GranTurismo by myeclecticself
-> (CC0, 585215); 68 Galaxie tailpipe idle by acousticmirror (Attribution,
-> 49643); Hyundai Kona Engine Static 3000Rpm by KVV_Audio (Attribution, 845610);
-> Stop Engine by henrique85n (Attribution, 160443); 2006 Peugeot Engine Sound
-> by sounds_from_palestine (CC0, 811898); Audi R8 Idling Reving Backfire by
-> Jonas_Jocys (Attribution, 457733).
+> Engine recordings from Freesound: 68 Galaxie tailpipe idle by acousticmirror
+> (Attribution, 49643); Hyundai Kona Engine Static 3000Rpm by KVV_Audio
+> (Attribution, 845610); Stop Engine by henrique85n (Attribution, 160443);
+> Audi R8 Idling Reving Backfire by Jonas_Jocys (Attribution, 457733).
 >
 > Excerpts cut at constant rpm, pitch- and phase-aligned, loudness-matched,
 > resampled, looped by continuous fold and phase-aligned; their measured pitch

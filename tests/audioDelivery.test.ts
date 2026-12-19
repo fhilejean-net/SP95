@@ -32,7 +32,7 @@ import {
  * 4. L'auto-test du vérificateur refuse une prise qui glisse en hauteur, un
  *    coup de gaz en plein maintien, un changement de rapport ou une prise qui
  *    n'est pas sur le palier attendu ; la lecture réelle est contrôlée dans un
- *    navigateur mobile émulé (70 MP3 décodés, 12 lectures effectives).
+ *    navigateur mobile émulé (73 MP3 décodés, 12 lectures effectives).
  * Un échec ici fait échouer `npm test`, donc la livraison.
  */
 
@@ -92,7 +92,7 @@ function inspectMp3Frames(bytes: Uint8Array): {
 
 test('les prises moteur sont des MP3 mono 44,1 kHz lisibles par un téléphone', () => {
   const ids = Object.keys(ENGINE_SAMPLE_FILES) as EngineSampleId[];
-  assert.equal(ids.length, 70, '67 prises par palier plus kart et moto');
+  assert.equal(ids.length, 73, '70 prises par palier plus kart et moto');
   for (const id of ids) {
     const path = ENGINE_SAMPLE_FILES[id];
     assert.ok(path.endsWith('.mp3'), `${id} doit être un MP3 : ${path}`);
@@ -202,15 +202,15 @@ test('chaque voiture monte de 1 000 à 8 000 tr/min sans saut de hauteur ni claq
       `sortie invalide de verify-engine-delivery.py (code ${run.status}) : ${run.stderr.slice(0, 500)} ${run.stdout.slice(0, 300)}`,
     );
   }
-  assert.equal(report.samples, 70, 'toutes les prises doivent être contrôlées');
-  assert.equal(report.takes, 67, 'les 67 prises de palier doivent être mesurées à régime constant');
+  assert.equal(report.samples, 73, 'toutes les prises doivent être contrôlées');
+  assert.equal(report.takes, 70, 'les 70 prises de palier doivent être mesurées à régime constant');
   assert.equal(report.holds.length, 16, 'les 16 voitures doivent être tenues à 3 000 tr/min');
   assert.equal(report.cars.length, Object.keys(CAR_SOUNDS).length, 'chaque voiture doit être simulée');
   assert.ok(
     report.ok && report.errors.length === 0,
     `livraison audio refusée :\n${report.errors.join('\n')}\n${JSON.stringify(report.cars)}`,
   );
-  // Stabilité à régime constant : pires valeurs sur les 67 prises.
+  // Stabilité à régime constant : pires valeurs sur les 70 prises.
   assert.ok(report.worst_take.median_error_pct <= 1.2, `palier : erreur médiane ${report.worst_take.median_error_pct} %`);
   assert.ok(report.worst_take.drift_pct <= 0.75, `palier : dérive ${report.worst_take.drift_pct} %`);
   assert.ok(report.worst_take.ends_pct <= 1.0, `palier : écart début/fin ${report.worst_take.ends_pct} %`);
@@ -354,8 +354,8 @@ test('les prises se lisent dans un navigateur mobile émulé', () => {
   assert.deepEqual(report.errors, [], `erreurs de lecture mobile : ${report.errors.join('; ')}`);
   assert.equal(run.status, 0, 'lecture mobile en échec');
   assert.ok(report.ok, 'lecture mobile non validée');
-  assert.equal(report.files, 70, '70 fichiers attendus');
-  assert.equal(report.decoded, 70, 'les 70 MP3 doivent être décodés par le navigateur');
+  assert.equal(report.files, 73, '73 fichiers attendus');
+  assert.equal(report.decoded, 73, 'les 73 MP3 doivent être décodés par le navigateur');
   assert.equal(report.played, 12, '12 prises doivent être réellement jouées');
   assert.equal(report.expected_played, 12, '12 lectures attendues');
 });

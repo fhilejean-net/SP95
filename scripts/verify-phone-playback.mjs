@@ -3,7 +3,7 @@
  *
  * Démarre un serveur local sur `public/`, ouvre `audio-preview.html` dans un
  * Chromium headless avec le profil iPhone (user-agent, viewport, tactile),
- * décode les 70 MP3 avec l'API Web Audio du navigateur puis joue réellement
+ * décode les 73 MP3 avec l'API Web Audio du navigateur puis joue réellement
  * une prise par banque (plus le kart et la moto) via un élément `<audio>` et
  * vérifie que la lecture avance sans erreur. Ce n'est pas un vrai iPhone/Safari
  * mais cela prouve que les fichiers sont décodables et jouables par un moteur
@@ -103,7 +103,7 @@ try {
     timeout: 30000,
   });
   const audioCount = await page.locator('audio').count();
-  if (audioCount !== 70) errors.push(`aperçu : ${audioCount} lecteurs audio au lieu de 70`);
+  if (audioCount !== 73) errors.push(`aperçu : ${audioCount} lecteurs audio au lieu de 73`);
 
   const decodeReport = await page.evaluate(async (list) => {
     const Ctx = window.AudioContext || window.webkitAudioContext;

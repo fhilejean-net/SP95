@@ -106,6 +106,10 @@ commit hash so the history stays readable.
   *Done when:* `scripts/verify-engine-delivery.py` reports 0 error on all takes with sweeps at 100 % within ±20 %, the V12 idle hold passes, `npm test`, `npx tsc --noEmit` and `npm run build` pass, and the preview + credits + Gemini verdicts are updated.
   *Livraison 18/12/2026 :* banque `i6` remplacée par BMW M Coupé propre (R34/Skyline à musique jetées), `v8gt`/`k24_2000`/`flat6_4000,8000`/`rotary_7000` reconstruites, modulations retirées, vérif ±6 % + ralenti V12 + auto-test, 68 verdicts `gemini-3.5-flash-lite` consignés.
 
+- [x] ~~**Six banques moteur reconstruites après écoute en jeu**~~ — `L`. La RX-7 sonnait cartoon avec des sons coupés, la 911 contenait de la musique, la Trueno des clics, la RS7 « vaisseau spatial », les V12 stridents et la CR-Z comme un tracteur. Reconstruire les banques `rotary`, `flat6`, `v8`, `i4na`, `v12` et `k24` à partir de paliers réellement tenus, propres, sans musique ni parasite, avec ralentis dédiés, ancrages et corrections de sonie remesurés.
+  *Done when:* `scripts/verify-engine-delivery.py` ne signale aucune erreur sur les 70 prises, les 16 voitures montent de 1 000 à 8 000 tr/min dans ±20 %, `npm test`, `npx tsc --noEmit` et `npm run build` passent, et l'aperçu, les crédits et les verdicts Gemini sont à jour.
+  *Livraison 19/12/2026 :* `v12` ré-égalisée (aigu −6 dB, grave +6 dB, peaking −4 dB à 2,8 kHz) ; `flat6` = 911 GT3 RS 991 + ralenti 718 Cayman GT4 (prise 900 ajoutée) ; `v8` = BMW M6 + ralenti Audi RS4 Milltek ; `i4na` = paliers MX-5 propres + ralenti 850 (prise ajoutée) ; `rotary` = ralenti RX-7 + palier 1 651 tr/min (prise 900 ajoutée) ; `k24` = ralenti CR-Z Spoon + paliers MX-5 (plus de ralenti diesel) ; boucle recousue sans claquement (début calé sur un passage par zéro), 70 prises / 73 MP3, `verify-engine-delivery.py` 0 erreur.
+
 ## Ideas (not scheduled)
 
 _(Promote a new idea here only after adding a bounded scope and a verifiable « Done when » above.)
