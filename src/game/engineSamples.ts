@@ -1,26 +1,43 @@
 /**
- * Banques de prises de moteur **réelles**, une prise par palier de régime.
+ * Banques de prises de moteur, une prise par palier de régime.
  *
- * Chaque prise est découpée dans un passage réellement tenu à régime constant,
- * écouté et mesuré un par un : les sources contenant de la musique, des voix,
- * une montée en régime, un coup de gaz ou un changement de vitesse sont jetées
- * (voir CREDITS.md). Les sources viennent de Wikimedia Commons (CC BY 3.0) et
- * de Freesound (CC0 ou attribution). Chaque prise est recousue à partir de
- * morceaux stables recalés en hauteur, égalisés en niveau, bouclée par repli
- * continu sans claquement puis tournée pour que toutes les prises d'une banque
- * commencent sur la même phase du fondamental. Sa hauteur réelle est mesurée :
- * c'est cet ancrage, et non le nom du fichier, qui règle la vitesse de lecture.
+ * Six banques sont des **enregistrements réels** découpés dans un passage
+ * réellement tenu à régime constant, écouté et mesuré un par un : les sources
+ * contenant de la musique, des voix, une montée en régime, un coup de gaz ou
+ * un changement de vitesse sont jetées (voir CREDITS.md). Elles viennent de
+ * Wikimedia Commons (CC BY 3.0) et de Freesound (CC0 ou attribution). Chaque
+ * prise est recousue à partir de morceaux stables recalés en hauteur,
+ * égalisés en niveau, bouclée par repli continu sans claquement puis tournée
+ * pour que toutes les prises d'une banque commencent sur la même phase du
+ * fondamental. Sa hauteur réelle est mesurée : c'est cet ancrage, et non le
+ * nom du fichier, qui règle la vitesse de lecture. Banques concernées :
+ * `v8gt`, `i6`, `i4civic`, `i4na`, `k24` et `v10`.
  *
- * Dix banques couvrent le V12 (Murciélago pour l'Aventador et l'Apollo,
- * égalisé pour adoucir l'aigu), le flat-6 (911 GT3 RS 991 et ralenti
- * 718 Cayman GT4 pour la 911), le V8 (BMW M6 et ralenti Audi RS4 pour la RS7),
- * le V8 compressé de la Ford GT40 (Mustang Mach 1), le six en ligne (BMW M Coupé
- * pour la Supra et la R34), le birotor (RX-7), trois familles de
- * quatre-cylindres (Kona pour la Civic, la i20 N et la Yaris ; MX-5 pour la
- * Trueno et les paliers de la CR-Z ; ralenti CR-Z Spoon pour la CR-Z) et le V10
- * atmosphérique (Audi R8 et Huracán Performante pour la F1). Chaque prise dure
- * 2,0 à 3,8 s : au ralenti comme en charge, le motif met plusieurs secondes
- * avant de revenir.
+ * Quatre banques sont **synthétisées hors ligne** : `v12` (Aventador, Apollo),
+ * `flat6` (911 GT3 RS), `v8` (RS7) et `rotary` (RX-7, RX-7 Veilside). Aucune
+ * source publique ne contient de palier tenu à régime constant exploitable pour
+ * ces architectures : les enregistrements Murciélago, GT3 RS, GT4, M6, RS4 et
+ * RX-7 ne livrent que des ralentis, des montées en régime et des passages en
+ * mouvement — et, pour la GT3 RS, un coup de klaxon que l'ancien découpage
+ * automatique avait pris pour un palier. Chaque prise est calculée par un
+ * modèle source-filtre : un train d'impulsions d'échappement par allumage avec
+ * le motif propre à l'architecture (6 allumages par tour pour le V12, 4 pour
+ * le V8 cross-plane, 3 pour le flat-6, 2 pour le birotor), une tuyauterie à
+ * modes résonants fixes (les formants ne se déplacent pas avec le régime,
+ * contrairement à une transposition), des couches de bruit synchronisées sur
+ * les allumages, les sous-harmoniques de vilebrequin (demi-ordre, quart
+ * d'ordre, tiers d'ordre), une saturation douce et une égalisation par bandes
+ * vers la courbe de référence du moteur visé. La boucle fait un nombre entier
+ * de cycles d'allumage (multiple de 24), donc le raccord est exact et la
+ * fondamentale tombe juste ; son régime est exactement celui du palier.
+ *
+ * Le V8 compressé de la Ford GT40 (Mustang Mach 1), le six en ligne (BMW
+ * M Coupé pour la Supra et la R34), trois familles de quatre-cylindres (Kona
+ * pour la Civic, la i20 N et la Yaris ; MX-5 pour la Trueno ; ralenti CR-Z
+ * Spoon et paliers MX-5 pour la CR-Z) et le V10 atmosphérique (Audi R8 et
+ * Huracán Performante pour la F1) restent des enregistrements réels. Chaque
+ * prise dure 2,0 à 3,8 s : au ralenti comme en charge, le motif met plusieurs
+ * secondes avant de revenir.
  *
  * Les prises de kart et de moto restent les boucles de vinish.dev.
  *
@@ -88,40 +105,43 @@ export const ENGINE_SAMPLE_FILES = {
 } as Record<EngineSampleId, string>;
 
 /**
- * Régime réel mesuré sur le fondamental d'allumage de chaque prise. Le nom du
- * fichier reste le palier de la banque (2 000, 3 000…), mais une prise peut
- * être un peu haute ou basse : le jeu la lit à `régime demandé / ancrage`,
- * donc elle allume toujours à la fréquence voulue. Deux prises voisines du
- * fondu sortent alors exactement le même régime, sans battement.
+ * Régime de référence de chaque prise. Pour les enregistrements réels, c'est
+ * le régime mesuré sur le fondamental d'allumage : le nom du fichier reste le
+ * palier de la banque (2 000, 3 000…), mais une prise peut être un peu haute
+ * ou basse, et le jeu la lit à `régime demandé / ancrage` pour qu'elle allume
+ * toujours à la fréquence voulue. Pour les quatre banques synthétisées (`v12`,
+ * `flat6`, `v8`, `rotary`), la boucle est calculée à la fréquence exacte du
+ * palier : l'ancrage vaut le palier lui-même. Deux prises voisines du fondu
+ * sortent alors exactement le même régime, sans battement.
  */
 const MEASURED_BANK_RPM: Readonly<Record<EngineBankId, Readonly<Record<number, number>>>> = {
   v12: {
-    950: 946.8,
-    2000: 1999.5,
-    3000: 2999.7,
-    4000: 4000.6,
-    5000: 5005.6,
-    6000: 5998.3,
-    7000: 6997.9,
-    8000: 8007.4,
+    950: 950,
+    2000: 2000,
+    3000: 3000,
+    4000: 4000,
+    5000: 5000,
+    6000: 6000,
+    7000: 7000,
+    8000: 8000,
   },
   flat6: {
-    900: 899.5,
-    2000: 2000.0,
-    3000: 3000.1,
-    4000: 3998.8,
-    5000: 4997.5,
-    6000: 5997.6,
-    7000: 6999.9,
-    8000: 7998.2,
+    900: 900,
+    2000: 2000,
+    3000: 3000,
+    4000: 4000,
+    5000: 5000,
+    6000: 6000,
+    7000: 7000,
+    8000: 8000,
   },
   v8: {
-    900: 900.5,
-    2000: 1996.5,
-    3000: 2994.9,
-    4000: 3994.1,
-    5000: 4990.6,
-    6000: 5989.8,
+    900: 900,
+    2000: 2000,
+    3000: 3000,
+    4000: 4000,
+    5000: 5000,
+    6000: 6000,
   },
   v8gt: {
     900: 899.7,
@@ -141,13 +161,13 @@ const MEASURED_BANK_RPM: Readonly<Record<EngineBankId, Readonly<Record<number, n
     7000: 6999.1,
   },
   rotary: {
-    900: 900.3,
-    2000: 1996.0,
-    3000: 2996.1,
-    4000: 3995.4,
-    5000: 4994.1,
-    7000: 6992.8,
-    8000: 7996.4,
+    900: 900,
+    2000: 2000,
+    3000: 3000,
+    4000: 4000,
+    5000: 5000,
+    7000: 7000,
+    8000: 8000,
   },
   i4civic: {
     800: 800.1,
@@ -234,14 +254,14 @@ export const ENGINE_SAMPLE_PULSES: Readonly<Record<EngineSampleId, number>> = pu
  * mesure pour rester audible sur le haut-parleur d'un téléphone.
  */
 export const ENGINE_SAMPLE_LOUDNESS_TRIMS: Readonly<Record<EngineSampleId, number>> = {
-  flat6_2000: 1.045,
-  flat6_3000: 0.987,
-  flat6_4000: 0.938,
-  flat6_5000: 0.889,
-  flat6_6000: 0.850,
-  flat6_7000: 0.811,
-  flat6_8000: 0.796,
-  flat6_900: 0.993,
+  flat6_2000: 1.008,
+  flat6_3000: 0.998,
+  flat6_4000: 0.962,
+  flat6_5000: 0.945,
+  flat6_6000: 0.919,
+  flat6_7000: 0.908,
+  flat6_8000: 0.875,
+  flat6_900: 1.055,
   i4civic_2000: 1.423,
   i4civic_3000: 1.191,
   i4civic_4000: 1.125,
@@ -272,13 +292,13 @@ export const ENGINE_SAMPLE_LOUDNESS_TRIMS: Readonly<Record<EngineSampleId, numbe
   kart: 1.115,
   bikeIdle: 1.351,
   bikeRev: 1.058,
-  rotary_2000: 1.012,
-  rotary_3000: 0.945,
-  rotary_4000: 0.896,
-  rotary_5000: 0.852,
-  rotary_7000: 0.806,
-  rotary_8000: 0.800,
-  rotary_900: 1.083,
+  rotary_2000: 1.046,
+  rotary_3000: 1.014,
+  rotary_4000: 0.992,
+  rotary_5000: 0.972,
+  rotary_7000: 0.929,
+  rotary_8000: 0.930,
+  rotary_900: 1.049,
   v10_2500: 0.963,
   v10_3000: 0.946,
   v10_4000: 0.933,
@@ -287,20 +307,20 @@ export const ENGINE_SAMPLE_LOUDNESS_TRIMS: Readonly<Record<EngineSampleId, numbe
   v10_7000: 0.886,
   v10_8000: 0.865,
   v10_9000: 0.859,
-  v12_2000: 0.989,
-  v12_3000: 1.029,
-  v12_4000: 1.001,
-  v12_5000: 0.967,
-  v12_6000: 0.938,
-  v12_7000: 0.909,
-  v12_8000: 0.863,
-  v12_950: 1.058,
-  v8_2000: 1.104,
-  v8_3000: 1.079,
-  v8_4000: 1.043,
-  v8_5000: 1.045,
-  v8_6000: 1.030,
-  v8_900: 1.181,
+  v12_2000: 1.048,
+  v12_3000: 1.027,
+  v12_4000: 1.002,
+  v12_5000: 0.981,
+  v12_6000: 0.980,
+  v12_7000: 0.951,
+  v12_8000: 0.929,
+  v12_950: 1.059,
+  v8_2000: 1.062,
+  v8_3000: 1.027,
+  v8_4000: 1.031,
+  v8_5000: 0.988,
+  v8_6000: 0.965,
+  v8_900: 1.121,
   v8gt_2000: 1.064,
   v8gt_3000: 1.029,
   v8gt_4000: 0.990,
@@ -364,21 +384,23 @@ function bankProfile(bank: EngineBankId, options: BankProfileOptions = {}): Engi
 /**
  * Le choix de la banque par voiture.
  *
- * - V12 : Aventador et Apollo sur la banque du Murciélago V12, égalisée pour
- *   adoucir l'aigu ; l'Apollo est 3 % plus bas.
- * - V8 : RS7 sur la banque BMW M6 (ralenti Audi RS4 Milltek) ; Ford GT sur la
- *   banque de la Ford GT40 à compresseur (Mustang Mach 1 et ralenti Galaxie).
- *   La synthèse ajoute le souffle du compresseur du Ford.
+ * - V12 : Aventador et Apollo sur la banque V12 synthétisée (6 allumages par
+ *   tour, référence Murciélago adoucie) ; l'Apollo est 3 % plus bas.
+ * - V8 : RS7 sur la banque V8 synthétisée (4 allumages par tour, motif
+ *   cross-plane irrégulier et sous-ordres) ; Ford GT sur la banque de la Ford
+ *   GT40 à compresseur (Mustang Mach 1 et ralenti Galaxie, enregistrements
+ *   réels). La synthèse temps réel ajoute le souffle du compresseur du Ford.
  * - Six : Supra et R34 sur une banque de BMW M Coupé six en ligne, enregistrée
  *   sans musique ni voix ; les vidéos R34 et Supra d'origine en contenaient et
- *   ont été jetées. Le flat-6 de la 911 prend la banque d'une 911 GT3 RS (991)
- *   et le ralenti d'une 718 Cayman GT4.
+ *   ont été jetées. Le flat-6 de la 911 est synthétisé (3 allumages par tour,
+ *   motif flat-6 et sous-ordres de vilebrequin).
  * - Quatre : FK8, i20 N et Yaris sur la banque Hyundai Kona (ralenti arrêt
  *   moteur) ; Trueno sur la banque MX-5 ; CR-Z sur le ralenti de la CR-Z à
  *   échappement Spoon et les paliers de la MX-5, faute de paliers K24 stables.
  * - V10 : F1 sur la banque Audi R8 et Huracán Performante (V10 atmosphérique),
  *   faute de paliers stables dans l'enregistrement Red Bull-Cosworth.
- * - Rotatif : RX-7 et RX-7 Veilside sur la banque RX-7 birotor.
+ * - Rotatif : RX-7 et RX-7 Veilside sur la banque birotor synthétisée
+ *   (2 allumages par tour, référence RX-7 13B).
  * - Kart : une seule boucle deux temps, aucun fondu.
  */
 export const ENGINE_SAMPLE_PROFILES: Record<CarId, EngineSampleProfile> = {

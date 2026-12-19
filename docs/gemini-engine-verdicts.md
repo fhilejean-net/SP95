@@ -105,3 +105,9 @@ Contrôles automatiques après reconstruction (19 décembre 2026) :
 - Pire prise : dérive 0,69 %, écart début/fin 0,99 %, plage 2,07 %, niveau minimal 0,48. Pire raccord : `join_hf` 0,72, saut 1,93, bord 0,36.
 - Ralenti V12 maintenu 6 s : 107 images, erreur 0,07 %, plage 1,11 %, dérive 0,0 %, niveau minimal 0,73.
 - `npm run audio:verify` : 4/4 tests passés (format MP3, stabilité des 70 prises et montées des 16 voitures, auto-test, lecture mobile émulée avec 73 lecteurs dans l'aperçu).
+
+## Passage 5 — banques `v12`, `flat6`, `v8` et `rotary` synthétisées (19 décembre 2026)
+
+Après ce passage, l'écoute en jeu a de nouveau rejeté ces quatre banques : les prises restaient transposées depuis des ralentis ou des prises uniques (et, pour le flat-6, depuis un coup de klaxon). Les 29 prises de ces quatre banques ont donc été remplacées par des prises **synthétisées hors ligne** (voir `public/audio/engines/CREDITS.md`) : aucun échantillon enregistré, boucle périodique sur un nombre entier de cycles d'allumage, timbre réglé par architecture et par courbe de bandes de référence, ancrage exact au palier.
+
+Les verdicts Gemini des passages 1 à 4 portant sur l'Aventador, l'Apollo, la RS7, la 911, la RX-7 et la RX-7 Veilside décrivent donc les **anciennes prises enregistrées** ; les nouvelles prises n'ont pas été resoumises à l'API Gemini. Leur validation repose sur les contrôles objectifs : `verify-engine-delivery.py` (0 erreur, fondamentale présente et centrée, raccord sans transitoire ni trou, tenue et montée en régime), stabilité de la piste et absence de musique ou de voix par construction (aucun enregistrement).
