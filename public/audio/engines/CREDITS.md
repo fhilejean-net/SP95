@@ -32,13 +32,26 @@ Chaque prise est rendue à régime exactement constant par le modèle suivant :
 - une tuyauterie à modes résonants fixes (fréquences et amortissements
   constants quel que soit le régime : le timbre évolue par les harmoniques du
   train d'impulsions et le niveau des modes hauts, pas par transposition d'un
-  son unique) ;
+  son unique) ; les modes au-dessus de 1 kHz sont amortis (Q × 0,65) pour
+  éviter un sifflement tenu ;
+- une dispersion de combustion : gigue et poids croc/compression décorrélés,
+  3 % d'allumages faibles et 1,5 % forts, forme de la compression qui respire
+  lentement (second noyau plus long) ;
 - des couches de bruit d'échappement, d'admission et d'air synchronisées sur
-  les allumages, les sous-harmoniques de vilebrequin (demi-ordre, quart
-  d'ordre, tiers d'ordre) et une saturation douce ;
+  les allumages (bruits d'air et mécaniques réduits de 30 %, modes du bruit
+  mécanique abaissés, rafale d'allumage moins large), les sous-harmoniques de
+  vilebrequin (demi-ordre, quart d'ordre, tiers d'ordre), une respiration lente
+  aléatoire strictement périodique (somme de sinusoïdes de fréquences entières)
+  et une saturation douce ;
 - une égalisation par bandes vers la courbe de référence du moteur visé
   (Murciélago pour le V12, 911 GT3 RS pour le flat-6, BMW M6 pour le V8, RX-7
   13B pour le birotor), mesurée sur les enregistrements sources.
+
+Ces réglages sont ceux de la correction du 19 décembre 2026 après l'écoute
+Gemini des 29 prises (`docs/gemini-engine-verdicts.md`, passage 6) : modes
+aigus amortis, bruits aigus réduits, dispersion de combustion et respiration
+lente aléatoire remplaçant les sinusoïdes de période fixe. Les ancrages et la
+durée des boucles n'ont pas changé.
 
 La boucle contient un nombre entier de cycles d'allumage (multiple de 24) : la
 fondamentale tombe sur une raie exacte et le raccord est continu, sans fondu

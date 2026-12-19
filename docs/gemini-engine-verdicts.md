@@ -111,3 +111,91 @@ Contrôles automatiques après reconstruction (19 décembre 2026) :
 Après ce passage, l'écoute en jeu a de nouveau rejeté ces quatre banques : les prises restaient transposées depuis des ralentis ou des prises uniques (et, pour le flat-6, depuis un coup de klaxon). Les 29 prises de ces quatre banques ont donc été remplacées par des prises **synthétisées hors ligne** (voir `public/audio/engines/CREDITS.md`) : aucun échantillon enregistré, boucle périodique sur un nombre entier de cycles d'allumage, timbre réglé par architecture et par courbe de bandes de référence, ancrage exact au palier.
 
 Les verdicts Gemini des passages 1 à 4 portant sur l'Aventador, l'Apollo, la RS7, la 911, la RX-7 et la RX-7 Veilside décrivent donc les **anciennes prises enregistrées** ; les nouvelles prises n'ont pas été resoumises à l'API Gemini. Leur validation repose sur les contrôles objectifs : `verify-engine-delivery.py` (0 erreur, fondamentale présente et centrée, raccord sans transitoire ni trou, tenue et montée en régime), stabilité de la piste et absence de musique ou de voix par construction (aucun enregistrement).
+
+## Passage 6 — écoute Gemini des 29 prises synthétisées et correction (19 décembre 2026)
+
+Les 29 prises synthétisées livrées par `28452d4`/`ebaba05` (`v12`, `flat6`, `v8`, `rotary`) ont été soumises pour la première fois à l'API Gemini, avec **12 prises réelles** de référence comme témoins de contrôle (mêmes extraits, même consigne, même modèle).
+
+### Protocole
+
+- Extrait de 6,0 s : la prise bouclée deux fois (comme dans le jeu), WAV mono 44,1 kHz, niveau normalisé à 0,9 avant envoi (`inline_data`).
+- Consigne neutre, identique pour tous les extraits : décrire le son en 2 ou 3 phrases (timbre, hauteur, stabilité, bruit de fond, défauts), dire s'il ressemble à un moteur de voiture réel enregistré ou à un son fabriqué par ordinateur, puis donner une note « Réalisme : X/10 » (10 = indiscernable d'un vrai moteur enregistré, 1 = clairement artificiel). La consigne ne propose ni « strident » ni « vaisseau spatial » : ces mots ne sortent que si le modèle les emploie spontanément.
+- Décodage glouton (`temperature 0`, `topK 1`, `topP 1`) : vérifié plus stable qu'avec `temperature 0,2` sur le même extrait.
+- Modèle `gemini-3.5-flash-lite` : 3 appels indépendants par prise (29 × 3 = 87 votes pour les prises synthétisées ; 12 × 3 = 36 votes pour les références réelles). Les modèles forts (`gemini-3.5-flash` et `gemini-3.6/3.7/3.8-flash`) répondaient 429 (quota gratuit de 20 requêtes/jour épuisé) ; `gemini-3.1-flash-lite` a servi de second contrôle.
+
+### Témoins réels et limites du modèle
+
+- **Le modèle ne distingue pas les prises synthétisées des vraies** : moyenne 5,40/10 (écart-type 2,40) pour les 87 votes synthétisés contre 5,03/10 (écart-type 2,72) pour les 36 votes des 12 références réelles. Les références réelles obtiennent de 1,0 (`v10-8000`, 1–1–1 sur trois votes : « cri aigu et strident », « sirène ») à 8,33 (`v8gt-3000`, 8–9–8).
+- **Forte variabilité d'un appel à l'autre** : avec le même extrait et la même consigne, la note d'une prise varie de 1 à 6 points (`v12-8000` : [2, 8, 8] ; `v8-6000` : [3, 4, 9] ; `v12-4000` : [3, 3, 2]). Les 3 votes par prise ne lissent qu'en partie ce bruit ; les écarts de moins de 1,5 point entre deux versions ne sont pas significatifs.
+- **« Vaisseau spatial » : 0 vote sur 87** pour les prises synthétisées (et 0 sur 36 pour les références). **« Strident » : 1 vote sur 87** pour les prises synthétisées, contre **5 sur 36** pour les références réelles.
+- Défauts cités sur les prises synthétisées (votes sur 87) : souffle, bruit de fond ou vent (17), sifflement (10), timbre métallique (18), et surtout « manque de dynamique / de variations / de complexité organique », « texture lisse / linéaire / trop stable », « simulation informatique ».
+- Le second modèle, `gemini-3.1-flash-lite`, note presque tout 1–3/10 : les références réelles `v8gt-3000` 3/10 et `i6-3000` 1/10, les prises synthétisées 1–3/10. Il n'est donc pas discriminant et ne sert que de contrôle de vocabulaire (0 « strident », 0 « sifflement », 0 « vaisseau spatial » sur les 29 prises corrigées).
+
+### Paliers signalés sur la version synthétisée initiale (`28452d4`)
+
+Notes des 3 votes `gemini-3.5-flash-lite` par prise (moyenne /10) et défauts récurrents. Les paliers les plus signalés (moyenne ≤ 4,67) sont en gras.
+
+| Prise | Votes | Moyenne | Défauts cités |
+| --- | --- | ---: | --- |
+| **`flat6_900`** | 2, 8, 3 | 4,33 | souffle important, « machine industrielle », répétitif |
+| **`flat6_2000`** | 4, 6, 2 | 4,00 | bruit de fond étouffé, grésillement, manque de dynamique, « turbine » |
+| **`flat6_3000`** | 4, 4, 4 | 4,00 | timbre sourd, propre mais plat et monotone, manque d'harmoniques |
+| `flat6_4000` | 3, 9, 7 | 6,33 | (signalé une fois : souffle, « turbine ») |
+| **`flat6_5000`** | 7, 4, 3 | 4,67 | sifflement mécanique persistant, manque de rugosité, plat |
+| **`flat6_6000`** | 7, 3, 4 | 4,67 | strident, texture uniforme, hauteur qui oscille |
+| `flat6_7000` | 9, 8, 9 | 8,67 | — |
+| `flat6_8000` | 8, 9, 9 | 8,67 | — |
+| **`rotary_900`** | 3, 3, 4 | 3,33 | souffle continu, sifflement persistant, monocorde |
+| `rotary_2000` | 9, 8, 9 | 8,67 | — |
+| **`rotary_3000`** | 3, 4, 3 | 3,33 | modulation cyclique marquée, bruit de fond métallique, manque de texture organique |
+| `rotary_4000` | 9, 3, 3 | 5,00 | (signalé deux fois : manque de dynamique) |
+| **`rotary_5000`** | 3, 4, 3 | 3,33 | texture très uniforme, souffle continu, « bourdonnement d'aspirateur » |
+| **`rotary_7000`** | 3, 4, 7 | 4,67 | sifflement, timbre étouffé, manque de dynamique |
+| **`rotary_8000`** | 8, 3, 3 | 4,67 | vent / bruit de route, grésillements, manque de précision dans l'aigu |
+| **`v8_900`** | 4, 7, 3 | 4,67 | manque de variations, roulement métallique, texture lisse |
+| `v8_2000` | 9, 7, 8 | 8,00 | — |
+| **`v8_3000`** | 4, 3, 6 | 4,33 | hauteur qui varie de manière artificielle, texture trop lisse, bruit de fond métallique |
+| **`v8_4000`** | 4, 3, 4 | 3,67 | bruits de vent et de roulement, sifflement aigu de turbo, manque de complexité organique |
+| `v8_5000` | 8, 4, 8 | 6,67 | (signalé une fois : manque de complexité) |
+| `v8_6000` | 3, 4, 9 | 5,33 | (signalé deux fois : manque de dynamique) |
+| `v12_950` | 4, 3, 8 | 5,00 | (signalé deux fois : hauteur instable, crépitements, manque de dynamique) |
+| `v12_2000` | 9, 8, 8 | 8,33 | — |
+| `v12_3000` | 4, 8, 8 | 6,67 | (signalé une fois : régularité, « simulation numérique ») |
+| **`v12_4000`** | 3, 3, 2 | 2,67 | propre mais linéaire et sans dynamique, fort bruit de vent/souffle qui masque les détails |
+| `v12_5000` | 7, 3, 5 | 5,00 | (« boucle de synthèse », souffle continu) |
+| `v12_6000` | 3, 8, 8 | 6,33 | (signalé une fois : générateur, bourdonnement) |
+| `v12_7000` | 6, 7, 4 | 5,67 | (signalé une fois : étouffé, manque de dynamique) |
+| `v12_8000` | 2, 8, 8 | 6,00 | (signalé une fois : « bruit de fond soufflé », manque de dynamique) |
+
+Le motif commun des paliers signalés est donc : **souffle / vent / bruit de fond**, **sifflement ou résonance métallique aiguë**, et **régularité trop lisse** (peu de dispersion de combustion, modulation lente perceptiblement cyclique). Aucun palier n'a été signalé comme « vaisseau spatial ».
+
+### Variantes testées puis écartées
+
+- **v2** — modes aigus abaissés (Q 1,5–2,8), bruits continus ×0,45, pulsations plus franches, modulation lente aléatoire : 87 votes, moyenne **4,85/10**, écartée. Elle dégrade les prises basses qui étaient bien notées (`v12_2000` 8,33 → 2,67 ; `rotary_2000` 8,67 → 2,33) et sa modulation lente n'était pas strictement périodique (fréquences non entières).
+- **v3** — v2 + dérive lente de vitesse (±0,2 %), attaques plus sèches, bruits encore réduits : 87 votes, moyenne **4,36/10**, écartée (davantage de « grésillements », « hauteur instable », « bourdonnement électrique » ; bas et hauts régimes du birotor et du flat-6 en baisse).
+- Ces essais n'ont pas été versionnés ; seul le générateur final l'est.
+
+### Correction retenue (v4, dans `scripts/synth-engine-banks.py`)
+
+En repartant du rendu initial (celui qui obtient la meilleure moyenne) sans toucher aux ancrages ni à la durée des boucles (toujours un multiple de 24 cycles, fondamentale exacte) :
+
+- **modes aigus amortis** : au-dessus de 1 kHz, Q multiplié par 0,65 (fins les modes tenus à Q 5–7) → moins de sifflement et de timbre métallique ;
+- **bruits aigus réduits** : gains `air` et `mech` ×0,70, modes du bruit mécanique abaissés (Q 2,5–3,5 au lieu de 4–6) et plafonnés plus bas (7 kHz / 8 kHz), plancher large de la rafale d'allumage 0,12 → 0,08 → moins de souffle et de « vent » ;
+- **respiration lente aléatoire périodique** : les trois sinusoïdes de période fixe sont remplacées par des sommes de sinusoïdes de fréquences entières (k cycles par boucle) → plus de « wow » cyclique reconnaissable, raccord toujours continu ;
+- **dispersion de combustion** : 3 % d'allumages faibles (×0,84–0,92) et 1,5 % forts (×1,08–1,15), poids croc/compression décorrélés (±7 %), forme de la compression qui « respire » (second noyau plus long dopé par la modulation lente, ±10 %), gigue des sous-harmoniques 0,03 → 0,04 → moins lisse, plus organique ;
+- **excitation directe** 0,10 → 0,12 (plus de grain mécanique en avant des modes) ;
+- **sonies remesurées** par `scripts/analyze-engine-audio.py` : les 73 corrections sont mises à jour à la nouvelle échelle (la médiane de biais a bougé de 0,24 dB avec les nouvelles prises) ; l'écart de sonie après correction est de 1,2 dB.
+
+### Réécoute après correction (v4)
+
+- **`v12`, réécoutée en entier** (8 prises × 3 votes `gemini-3.5-flash-lite`, mêmes extraits et consigne) : moyenne **6,33/10** contre **5,71/10** avant. Détail avant → après : `v12_950` 5,00 → 6,33 ; `v12_2000` 8,33 → 7,00 ; `v12_3000` 6,67 → 9,00 ; `v12_4000` 2,67 → 6,00 ; `v12_5000` 5,00 → 4,67 ; `v12_6000` 6,33 → 7,00 ; `v12_7000` 5,67 → 6,33 ; `v12_8000` 6,00 → 4,33. `v12_8000` (4,33) et `v12_5000` (4,67) restent sous 5 ; le 8000 est signalé pour un « sifflement aigu persistant » sur deux votes.
+- **`flat6`** : `flat6_2000` 4,00 → 6,67 (3 votes) ; `flat6_3000` et `flat6_4000` n'ont reçu qu'un vote chacun après correction (3/10 et 4/10) avant l'épuisement du quota quotidien de `gemini-3.5-flash-lite` (500 requêtes/jour, réinitialisation le lendemain).
+- **Les 29 prises corrigées** ont été écoutées une fois par `gemini-3.1-flash-lite` : notes 1–3/10 (moyenne 2,69), aucune mention de « strident », « sifflement » ni « vaisseau spatial ». Ce modèle notant aussi les références réelles 1–3/10, c'est un contrôle de non-régression, pas une mesure de réalisme.
+- **Limite assumée** : les 18 prises corrigées de `flat6`, `v8` et `rotary` n'ont pas pu être réécoutées par `gemini-3.5-flash-lite` avant le quota ; elles reposent sur les contrôles objectifs ci-dessous et sur l'écoute `gemini-3.1-flash-lite`. La comparaison complète avant/après reste à refaire le lendemain si l'on veut fixer la note de chaque prise.
+
+### Contrôles automatiques après correction
+
+- `scripts/verify-engine-delivery.py` : 70 prises valides, `ok: true`, 0 erreur ; pire dérive 0,66 %, pire écart début/fin 0,96 %, pire plage 2,01 %, pire niveau minimal 0,48, pire raccord `join_hf` 0,43 / saut 1,93 / bord 0,36 ; ralenti V12 tenu 6 s : erreur 0,00 %, plage 0,13 %, dérive 0,00 %, niveau minimal 0,80, CV d'amplitude 0,072 (contre 0,082 avant).
+- `npx tsc --noEmit` : OK. `npm test -- --run` : 249/249 tests passés (dont `tests/audioDelivery.test.ts`, qui lance `verify-engine-delivery.py` et la lecture mobile émulée). `npm run build` : OK.
+- Le générateur versionné `scripts/synth-engine-banks.py` reproduit à l'octet près les 29 WAV et les 29 MP3 livrés (MD5 comparés).
+- `public/audio-preview.html` (table `DATA`, 73 sonies), `src/game/engineSamples.ts` (73 corrections), `public/audio/engines/CREDITS.md` et `README.md` sont à jour.

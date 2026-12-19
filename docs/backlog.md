@@ -114,6 +114,10 @@ commit hash so the history stays readable.
   *Done when:* `scripts/verify-engine-delivery.py` ne signale aucune erreur sur les 70 prises, les 16 voitures montent de 1 000 à 8 000 tr/min dans ±20 %, `npm test`, `npx tsc --noEmit` et `npm run build` passent, et les crédits indiquent clairement que ces quatre banques sont synthétisées.
   *Livraison 19/12/2026 :* 29 prises synthétisées (boucle multiple de 24 cycles d'allumage, fondamentale exacte, aucun échantillon enregistré), générateur versionné `scripts/synth-engine-banks.py` ; `flat6` sans klaxon, `v8` éclairci dans les médiums, `v12` et `rotary` assagis dans l'aigu et rendus périodiques ; crédits, README, index et aperçu mis à jour ; `verify-engine-delivery.py` 0 erreur.
 
+- [x] ~~**Écoute Gemini des 29 prises synthétisées et correction des paliers signalés**~~ — `L`. Faire écouter les 29 prises `v12`, `flat6`, `v8`, `rotary` par l'API Gemini avec des prises réelles comme témoins, corriger les paliers signalés (souffle, sifflement/métallique, manque de variations), puis remesurer les sonies et mettre à jour crédits, aperçu et verdicts.
+  *Done when:* les 29 prises sont écoutées par Gemini avec verdicts consignés, les paliers signalés sont corrigés dans `scripts/synth-engine-banks.py` et les MP3 régénérés, `scripts/verify-engine-delivery.py` ne signale aucune erreur, `npm test`, `npx tsc --noEmit` et `npm run build` passent, et les crédits, l'aperçu et les verdicts sont à jour.
+  *Livraison 19/12/2026 :* 29 prises ×3 votes `gemini-3.5-flash-lite` + 12 références réelles ×3 (0 « vaisseau spatial », moyenne 5,40 contre 5,03 pour les références) ; modes aigus amortis, bruits aigus −30 %, dispersion de combustion et respiration lente aléatoire périodique ; V12 réécoutée 6,33 contre 5,71 ; crédits, README, aperçu et passage 6 des verdicts à jour.
+
 ## Ideas (not scheduled)
 
 _(Promote a new idea here only after adding a bounded scope and a verifiable « Done when » above.)

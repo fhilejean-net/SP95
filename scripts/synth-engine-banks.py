@@ -4,9 +4,12 @@ Produit les 29 prises MP3 de `public/audio/engines/` (v12, flat6, v8, rotary)
 qui ne contiennent aucun échantillon enregistré (voir
 `public/audio/engines/CREDITS.md`). Chaque prise est un modèle source-filtre
 périodique : train d'impulsions d'échappement par allumage avec le motif de
-l'architecture, tuyauterie à modes résonants fixes, couches de bruit
-synchronisées, sous-harmoniques de vilebrequin, saturation douce et
-égalisation par bandes vers la courbe de référence du moteur visé.
+l'architecture, dispersion de combustion (gigue, allumages faibles ou forts
+rares, poids croc/compression décorrélés), tuyauterie à modes résonants fixes
+dont les modes aigus sont amortis, couches de bruit synchronisées (bruits
+aigus et métalliques réduits), sous-harmoniques de vilebrequin, respiration
+lente aléatoire périodique, saturation douce et égalisation par bandes vers
+la courbe de référence du moteur visé.
 
 La boucle compte un nombre entier de cycles d'allumage (multiple de 24) : la
 fondamentale tombe sur une raie exacte, le raccord est continu et le régime
@@ -169,6 +172,25 @@ def align_fundamental(x, cycles):
     return y
 
 
+def smooth_random_mod(N, rng, ncomp=3, kmin=1, kmax=4):
+    """Modulation aléatoire lisse, strictement périodique sur la boucle.
+
+    Somme de sinusoïdes de fréquences entières (k cycles par boucle) : le
+    retour de la modulation coïncide avec le raccord de la boucle, au lieu
+    d'une sinusoïde de période fixe reconnaissable.
+    """
+    t = np.arange(N) / N
+    y = np.zeros(N)
+    lo = max(1, int(kmin))
+    hi = max(lo, int(kmax))
+    ks = rng.integers(lo, hi + 1, size=ncomp)
+    for k in ks:
+        y += rng.uniform(0.5, 1.0) * np.sin(2.0 * np.pi * int(k) * t + rng.uniform(0.0, 2.0 * np.pi))
+    y -= y.mean()
+    y /= np.sqrt(np.mean(y * y)) + 1e-12
+    return np.clip(y, -2.5, 2.5)
+
+
 EDGES = (20.0, 60.0, 120.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0, 16000.0)
 
 BANKS = {
@@ -185,7 +207,7 @@ BANKS = {
                   (980, 4.5, 0.85), (1500, 5.2, 0.60), (2250, 6.0, 0.35), (3300, 7.0, 0.16)],
         'sub': [(2, 0.22, [(80, 2.0, 0.7), (170, 3.0, 0.8), (300, 3.0, 0.5)])],
         'am_orders': [(2, 0.03)],
-        'noises': {'exhaust': (0.15, 0.45), 'intake': (0.11, 0.55), 'air': (0.035, 0.20), 'mech': (0.014, 0.15)},
+        'noises': {'exhaust': (0.15, 0.45), 'intake': (0.11, 0.55), 'air': (0.0245, 0.20), 'mech': (0.0098, 0.15)},
         'slow': [(1, 0.050), (2, 0.040), (3, 0.030)],
         'drive': 0.45,
         'targets': {
@@ -213,7 +235,7 @@ BANKS = {
         'sub': [(2, 0.34, [(48, 2.0, 0.6), (100, 2.6, 0.8), (200, 3.0, 0.6)]),
                 (4, 0.22, [(36, 2.0, 0.6), (70, 2.5, 0.8), (120, 3.0, 0.6)])],
         'am_orders': [(2, 0.18), (4, 0.10)],
-        'noises': {'exhaust': (0.22, 0.55), 'intake': (0.13, 0.45), 'air': (0.040, 0.20), 'mech': (0.020, 0.20)},
+        'noises': {'exhaust': (0.22, 0.55), 'intake': (0.13, 0.45), 'air': (0.028, 0.20), 'mech': (0.014, 0.20)},
         'slow': [(1, 0.060), (2, 0.045), (3, 0.030)],
         'drive': 0.40,
         'targets': {
@@ -239,7 +261,7 @@ BANKS = {
         'sub': [(2, 0.30, [(75, 2.0, 0.6), (160, 2.6, 0.8), (320, 3.0, 0.5)]),
                 (3, 0.14, [(50, 2.0, 0.6), (110, 2.5, 0.7)])],
         'am_orders': [(2, 0.14), (3, 0.08)],
-        'noises': {'exhaust': (0.20, 0.50), 'intake': (0.22, 0.60), 'air': (0.060, 0.25), 'mech': (0.040, 0.30)},
+        'noises': {'exhaust': (0.20, 0.50), 'intake': (0.22, 0.60), 'air': (0.042, 0.25), 'mech': (0.028, 0.30)},
         'slow': [(1, 0.055), (2, 0.045), (4, 0.035)],
         'drive': 0.40,
         'targets': {
@@ -266,7 +288,7 @@ BANKS = {
                   (1520, 5.0, 0.75), (2400, 6.0, 0.45), (3550, 7.0, 0.18)],
         'sub': [(2, 0.20, [(60, 2.0, 0.6), (125, 2.5, 0.8), (250, 3.0, 0.5)])],
         'am_orders': [(2, 0.06)],
-        'noises': {'exhaust': (0.17, 0.50), 'intake': (0.13, 0.55), 'air': (0.050, 0.20), 'mech': (0.022, 0.20)},
+        'noises': {'exhaust': (0.17, 0.50), 'intake': (0.13, 0.55), 'air': (0.035, 0.20), 'mech': (0.0154, 0.20)},
         'slow': [(1, 0.055), (2, 0.045), (4, 0.035)],
         'drive': 0.45,
         'targets': {
@@ -287,12 +309,12 @@ NOISE_CURVES = {
                            (2100, 2.4, 0.40), (3600, 2.6, 0.22)], floor=0.04, lp=5200.0),
     'intake':  dict(modes=[(320, 2.0, 0.30), (900, 2.6, 0.55), (1700, 2.8, 0.42), (2900, 3.0, 0.22)],
                     floor=0.03, lp=5200.0),
-    'air':     dict(modes=[(1400, 1.5, 0.20), (2800, 1.6, 0.45), (5000, 1.8, 0.55), (8000, 1.8, 0.30)],
-                    floor=0.02, lp=11000.0, hp=500.0),
-    'mech':    dict(modes=[(1900, 4.0, 0.30), (2800, 5.0, 0.40), (3900, 6.0, 0.32), (5200, 6.0, 0.18)],
-                    floor=0.01, lp=8000.0, hp=1200.0),
+    'air':     dict(modes=[(1400, 1.5, 0.20), (2800, 1.6, 0.45), (5000, 1.8, 0.45)],
+                    floor=0.015, lp=8000.0, hp=500.0),
+    'mech':    dict(modes=[(1900, 2.5, 0.30), (2800, 3.0, 0.40), (3900, 3.5, 0.32), (5200, 3.5, 0.18)],
+                    floor=0.01, lp=7000.0, hp=1200.0),
     'burst':   dict(modes=[(250, 1.5, 0.55), (800, 1.6, 0.65), (1900, 1.8, 0.55), (3400, 2.0, 0.32)],
-                    floor=0.12, lp=6000.0),
+                    floor=0.08, lp=5200.0),
 }
 
 def _curve_fn(spec):
@@ -310,6 +332,10 @@ def _curve_fn(spec):
 def _rms(x):
     return float(np.sqrt(np.mean(x * x)))
 
+def _soften_high_modes(modes):
+    """Amortit les modes aigus (au-dessus de 1 kHz) : moins de sifflement tenu."""
+    return [(f, q * 0.65 if f > 1000.0 else q, g) for f, q, g in modes]
+
 def render_take(bank_name, rpm, seed_extra=0, target_dur=3.0):
     cfg = BANKS[bank_name]
     pulses = cfg['pulses']
@@ -323,21 +349,33 @@ def render_take(bank_name, rpm, seed_extra=0, target_dur=3.0):
     seed = zlib.crc32(f'{bank_name}:{rpm}:{seed_extra}'.encode())
     rng = np.random.default_rng(seed)
 
-    # 1. Événements d'allumage : motif d'architecture + gigue légère.
+    # 1. Événements d'allumage : motif d'architecture, gigue légère,
+    # dispersion de combustion (rare allumage faible ou fort) et ondulation
+    # lente aléatoire (fréquences entières : boucle sans raccord).
     idx = np.arange(cycles)
     jitter = cfg['jitter_frac'] / f_fire * SR
     times = idx * T + rng.normal(0.0, jitter, cycles)
     base_w = np.array([cfg['pattern'][int(i) % len(cfg['pattern'])] for i in range(cycles)])
     weights = base_w * (1.0 + rng.normal(0.0, cfg['amp_jitter'], cycles))
-    # ondulation lente des poids (périodique sur la boucle)
-    weights *= 1.0 + 0.07 * np.sin(2 * np.pi * 2 * idx / cycles + rng.uniform(0, 6.28))
-    weights *= 1.0 + 0.04 * np.sin(2 * np.pi * 3 * idx / cycles + rng.uniform(0, 6.28))
+    weak = rng.random(cycles) < 0.03
+    weights[weak] *= rng.uniform(0.84, 0.92, int(weak.sum()))
+    strong = rng.random(cycles) < 0.015
+    weights[strong] *= rng.uniform(1.08, 1.15, int(strong.sum()))
+    ev_mod = smooth_random_mod(cycles, rng, ncomp=3, kmin=1, kmax=4)
+    weights *= 1.0 + 0.06 * ev_mod
+    ev_mod2 = smooth_random_mod(cycles, rng, ncomp=2, kmin=1, kmax=3)
     times = np.mod(times, N)
+    w_crack = weights * (1.0 + rng.normal(0.0, 0.07, cycles))
+    w_thump = weights * (1.0 + 0.07 * ev_mod2) * (1.0 + rng.normal(0.0, 0.07, cycles))
 
-    # 2. Excitation : croc + coup de pression + rafale de bruit par allumage.
+    # 2. Excitation : croc + coup de pression (forme qui respire lentement) +
+    # rafale de bruit par allumage.
     tr, td, g = cfg['crack']; kc = pulse_kernel(tr, td) * g
     tr, td, g = cfg['thump']; kt = pulse_kernel(tr, td) * g
-    pulse = deposit(N, times, weights, kc) + deposit(N, times, weights, kt)
+    kt_long = pulse_kernel(tr * 1.20, td * 1.45) * g
+    pulse = (deposit(N, times, w_crack, kc)
+             + deposit(N, times, w_thump, kt)
+             + deposit(N, times, w_thump * (1.0 - 0.10 * ev_mod2), 0.55 * kt_long))
     tau_burst = min(cfg['burst'][0], 0.40 / f_fire)
     env = event_envelope(N, times, weights, tau_burst)
     env = env / (env.max() + 1e-12)
@@ -348,11 +386,11 @@ def render_take(bank_name, rpm, seed_extra=0, target_dur=3.0):
     burst /= _rms(burst) + 1e-12
     E = pulse / (_rms(pulse) + 1e-12) + cfg['burst'][1] * burst
 
-    # 3. Tuyauterie : modes résonants fixes + composante directe.
-    ir = formant_ir(cfg['modes'])
+    # 3. Tuyauterie : modes résonants fixes (aigus amortis) + composante directe.
+    ir = formant_ir(_soften_high_modes(cfg['modes']))
     ir /= np.sqrt(np.sum(ir * ir)) + 1e-12
     tone = circ_convolve(E, ir)
-    tone = tone / (_rms(tone) + 1e-12) + 0.10 * E
+    tone = tone / (_rms(tone) + 1e-12) + 0.12 * E
     tone /= _rms(tone) + 1e-12
     y = tone.copy()
 
@@ -366,7 +404,7 @@ def render_take(bank_name, rpm, seed_extra=0, target_dur=3.0):
         elif div == 4:
             sw[1::2] = 0.82
             sw[2::2] = 0.95
-        sw *= 1.0 + rng.normal(0.0, 0.03, nsub)
+        sw *= 1.0 + rng.normal(0.0, 0.04, nsub)
         sub_times = np.mod(sub_times + rng.normal(0.0, 0.0001 * SR, nsub), N)
         sp = deposit(N, sub_times, sw, pulse_kernel(0.0006, 0.0035))
         sir = formant_ir(smodes); sir /= np.sqrt(np.sum(sir * sir)) + 1e-12
@@ -389,9 +427,11 @@ def render_take(bank_name, rpm, seed_extra=0, target_dur=3.0):
         nz *= 1.0 + am_depth * am_env
         y += gain * nz
 
-    # 7. Respiration lente (cycles entiers sur la boucle).
-    for nc, depth in cfg['slow']:
-        y *= 1.0 + depth * np.sin(2 * np.pi * nc * tt + rng.uniform(0, 6.283))
+    # 7. Respiration lente aléatoire (fréquences entières : boucle sans raccord).
+    d1 = cfg['slow'][0][1] * 0.95
+    d2 = cfg['slow'][1][1] * 0.75
+    y *= 1.0 + d1 * smooth_random_mod(N, rng, ncomp=3, kmin=1, kmax=3)
+    y *= 1.0 + d2 * smooth_random_mod(N, rng, ncomp=2, kmin=1, kmax=2)
 
     # 8. Saturation douce.
     y /= _rms(y) + 1e-12
