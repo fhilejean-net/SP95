@@ -490,16 +490,16 @@ button.primary {
 #drift-total-wrap,
 #stunt-total-wrap {
   margin-left: auto;
-  padding: 9px 14px;
+  padding: 7px 12px;
   border-radius: 999px;
   background: var(--panel);
   border: 1px solid var(--line);
   backdrop-filter: blur(12px);
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   font-family: var(--mono);
-  font-size: 14px;
+  font-size: 13px;
   color: var(--accent);
 }
 
@@ -594,12 +594,12 @@ button.primary {
   right: 26px;
   bottom: 24px;
   text-align: right;
-  padding: 14px 20px 16px;
+  padding: 12px 16px 14px;
   border-radius: 18px;
   background: var(--panel);
   border: 1px solid var(--line);
   backdrop-filter: blur(14px);
-  min-width: 190px;
+  min-width: 176px;
 }
 
 .speed-row {
@@ -611,7 +611,7 @@ button.primary {
 
 #speed-value {
   font-family: var(--mono);
-  font-size: clamp(48px, 7vw, 74px);
+  font-size: clamp(46px, 6vw, 66px);
   font-weight: 800;
   line-height: 0.92;
   letter-spacing: -0.06em;
@@ -694,7 +694,7 @@ button.primary {
 .gear-shift {
   display: inline-block;
   margin-top: 9px;
-  padding: 3px 8px;
+  padding: 3px 6px;
   border-radius: 6px;
   border: 1px solid rgba(242, 163, 60, 0.45);
   background: transparent;
@@ -722,7 +722,7 @@ button.primary {
 #gear-mode-chip,
 #gear-keys-chip,
 .gear-shift {
-  margin-left: 6px;
+  margin-left: 4px;
 }
 
 #gear-keys-chip {
@@ -801,23 +801,26 @@ button.primary {
   }
 }
 
+/* La mini-carte quitte le coin haut droit (avec le score et les panneaux de
+   secteur, elle y masquait un quart de la vue) et prend le coin bas gauche,
+   libre en conduite. Fond plus translucide pour laisser voir la route. */
 #minimap {
   position: absolute;
-  right: 26px;
-  top: 78px;
-  width: 190px;
-  height: 190px;
+  left: 24px;
+  bottom: 44px;
+  width: 170px;
+  height: 170px;
   border-radius: 16px;
-  background: rgba(10, 13, 17, 0.66);
+  background: rgba(10, 13, 17, 0.5);
   border: 1px solid var(--line);
-  backdrop-filter: blur(10px);
+  backdrop-filter: blur(8px);
 }
 
 /* ---------- Drift au tour ---------- */
 #drift-lap-panel {
   position: absolute;
   right: 26px;
-  top: 282px;
+  top: 68px;
   width: 190px;
   padding: 10px 12px 8px;
   border-radius: 14px;
@@ -869,9 +872,9 @@ button.primary {
 #sector-panel {
   position: absolute;
   right: 26px;
-  top: 282px;
+  top: 68px;
   width: 190px;
-  max-height: calc(100vh - 300px);
+  max-height: calc(100vh - 96px);
   overflow-y: auto;
   scrollbar-width: thin;
   padding: 10px 12px 8px;
@@ -973,13 +976,18 @@ button.primary {
   color: var(--accent);
 }
 
+/* L'aide tient dans la bande libre entre la mini-carte (à gauche) et le
+   compteur (à droite) : elle ne passe plus sous le compteur. */
 #hint {
   position: absolute;
-  left: 24px;
-  bottom: 22px;
-  font-size: 11px;
-  letter-spacing: 0.06em;
-  color: rgba(255, 255, 255, 0.45);
+  left: 214px;
+  right: 344px;
+  bottom: 14px;
+  font-size: 10.5px;
+  line-height: 1.55;
+  letter-spacing: 0.05em;
+  text-align: center;
+  color: rgba(255, 255, 255, 0.5);
 }
 
 /* ---------- Touch ---------- */
@@ -1208,6 +1216,8 @@ body.touch #abs-chip {
     height: clamp(84px, 23vw, 126px);
     top: calc(66px + env(safe-area-inset-top));
     right: 12px;
+    left: auto;
+    bottom: auto;
   }
 
   #speedo {
@@ -1294,6 +1304,8 @@ body.touch #abs-chip {
   #minimap {
     top: calc(64px + env(safe-area-inset-top));
     right: 10px;
+    left: auto;
+    bottom: auto;
     width: clamp(72px, 20vw, 92px);
     height: clamp(72px, 20vw, 92px);
     border-radius: 12px;
@@ -1335,11 +1347,12 @@ body.touch #abs-chip {
   #sector-panel {
     max-height: calc(100vh - 150px);
   }
+  #hint { display: none; }
 }
 
 @media (max-height: 500px) and (max-width: 860px) {
   #minimap { width: 74px; height: 74px; }
-  #sector-panel, #drift-lap-panel { top: calc(58px + 82px + env(safe-area-inset-top)); }
+  #sector-panel, #drift-lap-panel { top: calc(58px + 82px + env(safe-area-inset-top)); right: 12px; }
   body.touch #speedo { padding: 6px 8px; }
   body.touch #speed-value { font-size: 34px; }
   body.touch #touch-handbrake { height: 44px; }
