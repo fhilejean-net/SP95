@@ -987,7 +987,8 @@ button.primary {
   line-height: 1.55;
   letter-spacing: 0.05em;
   text-align: center;
-  color: rgba(255, 255, 255, 0.5);
+  color: rgba(255, 255, 255, 0.68);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.75);
 }
 
 /* ---------- Touch ---------- */
@@ -1257,6 +1258,14 @@ body.touch #abs-chip {
 
   #drift-total-wrap,
   #stunt-total-wrap { display: none; }
+  /* Sous 860 px, l'aide se repliait en colonne derrière le compteur et le
+     panneau de drift ; elle disparaît, comme sur téléphone. Sans tactile, le
+     compteur est centré en bas et haut de ~266 px : le panneau de drift
+     remonte au-dessus (292 px du bas), alors qu'avec tactile le compteur est
+     à gauche et le panneau reste à 190 px (règle body.touch). */
+  #hint { display: none; }
+  #drift-panel,
+  #stunt-panel { bottom: 292px; }
   .controls-grid { display: none; }
 }
 
@@ -1330,8 +1339,14 @@ body.touch #abs-chip {
   body.touch .race-row .label { font-size: 8px; }
 }
 
-@media (max-height: 620px) {
+@media (max-height: 620px) and (min-width: 861px) {
+  /* Fenêtres larges et basses : le compteur est dans le coin bas droit, le
+     panneau de drift centré peut descendre. Sous 860 px sans tactile, le
+     compteur est centré et occupe le bas : la règle du haut reste à 292 px. */
   #drift-panel { bottom: 104px; }
+}
+
+@media (max-height: 620px) {
   #minimap { width: 120px; height: 120px; }
 }
 

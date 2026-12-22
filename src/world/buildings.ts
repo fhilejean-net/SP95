@@ -146,7 +146,7 @@ async function loadPack(
 ): Promise<Prototype[]> {
   let gltf;
   try {
-    gltf = await loadGlb(loader, `${MODELS}/${file}`);
+    gltf = await loadGlb(loader, `${MODELS}/${file}`, 'high');
   } catch (error) {
     console.warn(`Pack de bâtiments indisponible : ${file}`, error);
     return [];
@@ -196,7 +196,8 @@ let cached: Prototype[] | null = null;
  * construit pendant le téléchargement, au lieu de l'attendre.
  */
 export function prefetchBuildingKit(): void {
-  for (const file of PACKS) prefetchGlb(`${MODELS}/${file}`);
+  // Priorité haute : les immeubles font partie de ce qu'il faut pour conduire.
+  for (const file of PACKS) prefetchGlb(`${MODELS}/${file}`, 'high');
 }
 
 export async function loadBuildingKit(): Promise<Prototype[]> {

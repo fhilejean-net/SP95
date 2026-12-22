@@ -246,8 +246,12 @@ export function prefetchGlb(url: string, priority: DownloadPriority = 'normal'):
  * même modèle le relit depuis le cache HTTP. `path` reste le dossier du
  * fichier, pour les rares GLB qui référencent une texture à côté d'eux.
  */
-export async function loadGlb(loader: GLTFLoader, url: string): Promise<GLTF> {
-  const buffer = await preloadGlb(url);
+export async function loadGlb(
+  loader: GLTFLoader,
+  url: string,
+  priority: DownloadPriority = 'normal',
+): Promise<GLTF> {
+  const buffer = await preloadGlb(url, priority);
   const path = url.slice(0, url.lastIndexOf('/') + 1);
   const gltf = await loader.parseAsync(buffer, path);
   buffers.delete(url);

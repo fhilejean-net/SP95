@@ -653,6 +653,22 @@ export function isStreetRoad(road: SampledRoad): boolean {
 }
 
 const PARK_HALF_WIDTH = 0.9;
+/** Demi-largeur de la voiture de circulation la plus large (utilitaire, 1,92 m). */
+export const TRAFFIC_HALF_WIDTH = 0.96;
+
+/**
+ * Décalage latéral de la voie de circulation (m), du centre de la chaussée vers
+ * la droite. La voie reste dans la bande libre entre les voitures garées des
+ * deux côtés : la place de stationnement va jusqu'à `largeur/2 - 1,96 m` du
+ * centre, et la circulation garde 0,12 m de marge avant cette limite. Sur une
+ * rue de 10 m, la voie passe ainsi de 2,40 m à 1,96 m du centre ; sur une
+ * avenue de 14 m, elle garde 24 % de la largeur.
+ */
+export function trafficLaneOffset(width: number): number {
+  const parkedInner = width / 2 - 2 * PARK_HALF_WIDTH - 0.16;
+  const maxLane = parkedInner - TRAFFIC_HALF_WIDTH - 0.12;
+  return Math.max(width * 0.12, Math.min(width * 0.24, maxLane));
+}
 
 /**
  * Place les voitures le long des trottoirs, dans la bande de stationnement,
@@ -698,10 +714,89 @@ export function planParkedCars(
 }
 
 /**
- * Répartit une quinzaine de voitures en circulation sur les rues, une voie par
- * sens, à vitesse constante. La ceinture (course) en est exclue.
+ * Deux rectangles orientés (demi-largeur `ahw`, demi-longueur `ahl`) se
+ * recoupent-ils ? Test d'axe séparateur sur les quatre axes des deux voitures.
  */
-export function planTraffic(routes: RoadRoute[], rand: () => number, avoid: NoGo[]): TrafficCarPlan[] {
+function carsOverlap(
+  ax: number,
+  az: number,
+  ayaw: number,
+  ahw: number,
+  ahl: number,
+  bx: number,
+  bz: number,
+  byaw: number,
+  bhw: number,
+  bhl: number,
+): boolean {
+  const dx = bx - ax;
+  const dz = bz - az;
+  const axes: [number, number][] = [
+    [Math.cos(ayaw), -Math.sin(ayaw)],
+    [Math.sin(ayaw), Math.cos(ayaw)],
+    [Math.cos(byaw), -Math.sin(byaw)],
+    [Math.sin(byaw), Math.cos(byaw)],
+  ];
+  for (const [ux, uz] of axes) {
+    const dist = Math.abs(dx * ux + dz * uz);
+    const projA =
+      ahw * Math.abs(Math.cos(ayaw) * ux - Math.sin(ayaw) * uz) +
+      ahl * Math.abs(Math.sin(ayaw) * ux + Math.cos(ayaw) * uz);
+    const projB =
+      bhw * Math.abs(Math.cos(byaw) * ux - Math.sin(byaw) * uz) +
+      bhl * Math.abs(Math.sin(byaw) * ux + Math.cos(byaw) * uz);
+    if (dist >= projA + projB) return false;
+  }
+  return true;
+}
+
+/**
+ * Vérifie qu'une voiture de circulation ne touche aucune voiture garée de sa
+ * rue sur un tour complet. Dans les virages serrés (Quai Sud, Impasse de
+ * l'Usine), la voie décalée coupe l'intérieur et frôlait la place de
+ * stationnement : ces voitures-là ne sont pas mises en circulation.
+ */
+export function trafficPathClear(
+  route: RoadRoute,
+  car: Pick<TrafficCarPlan, 'dir' | 's' | 'style'>,
+  parked: ParkedCarPlan[],
+): boolean {
+  const onRoad = parked.filter((p) => p.roadId === route.road.def.id);
+  if (onRoad.length === 0) return true;
+  const style = CAR_STYLES[car.style];
+  const lane = trafficLaneOffset(route.road.def.width);
+  const step = 1.2;
+  const samples = Math.ceil(route.total / step);
+  for (let i = 0; i < samples; i++) {
+    let s = (car.s + car.dir * i * step) % route.total;
+    if (s < 0) s += route.total;
+    const pose = routePose(route, s);
+    const tx = pose.tx * car.dir;
+    const tz = pose.tz * car.dir;
+    const x = pose.x - tz * lane;
+    const z = pose.z + tx * lane;
+    const yaw = Math.atan2(-tx, -tz);
+    for (const p of onRoad) {
+      if (Math.abs(p.x - x) > 7 || Math.abs(p.z - z) > 7) continue;
+      if (carsOverlap(x, z, yaw, style.W / 2, style.L / 2, p.x, p.z, p.yaw, CAR_STYLES[p.style].W / 2, p.length / 2)) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+/**
+ * Répartit une quinzaine de voitures en circulation sur les rues, une voie par
+ * sens, à vitesse constante. La ceinture (course) en est exclue, ainsi que les
+ * voitures dont la trajectoire toucherait une voiture garée (`parked`).
+ */
+export function planTraffic(
+  routes: RoadRoute[],
+  rand: () => number,
+  avoid: NoGo[],
+  parked: ParkedCarPlan[] = [],
+): TrafficCarPlan[] {
   const cars: TrafficCarPlan[] = [];
   for (let r = 0; r < routes.length; r++) {
     if (!isStreetRoad(routes[r].road)) continue;
@@ -716,14 +811,17 @@ export function planTraffic(routes: RoadRoute[], rand: () => number, avoid: NoGo
       for (const a of avoid) {
         if (Math.hypot(pose.x - a.x, pose.z - a.z) < a.r) s = (s + a.r + 28) % total;
       }
-      cars.push({
-        style: Math.floor(rand() * CAR_STYLES.length) % CAR_STYLES.length,
-        routeIndex: r,
-        dir,
-        s,
-        speed: 8.6 + rand() * 4.4,
-        color: CAR_COLORS[Math.floor(rand() * CAR_COLORS.length)],
-      });
+      const style = Math.floor(rand() * CAR_STYLES.length) % CAR_STYLES.length;
+      const speed = 8.6 + rand() * 4.4;
+      const color = CAR_COLORS[Math.floor(rand() * CAR_COLORS.length)];
+      // Décale le départ de 18 m jusqu'à trois fois si la trajectoire frôle
+      // une voiture garée ; sinon la voiture reste au garage.
+      let placed: TrafficCarPlan | null = null;
+      for (let attempt = 0; attempt < 4 && !placed; attempt++) {
+        const candidate: TrafficCarPlan = { style, routeIndex: r, dir, s: (s + attempt * 18) % total, speed, color };
+        if (trafficPathClear(routes[r], candidate, parked)) placed = candidate;
+      }
+      if (placed) cars.push(placed);
     }
   }
   return cars;
@@ -779,7 +877,7 @@ export function updateCityTraffic(nowSeconds: number): void {
     const tz = pose.tz * car.dir;
     const rx = -tz;
     const rz = tx;
-    const lane = route.road.def.width * 0.24;
+    const lane = trafficLaneOffset(route.road.def.width);
     const x = pose.x + rx * lane;
     const z = pose.z + rz * lane;
     const yaw = Math.atan2(-tx, -tz);
@@ -909,16 +1007,20 @@ export function buildCityDecor(
       const u0 = variant * 0.5;
       shopBatch.quad(cx, b.baseY + 1.72, cz, b.outX, b.outZ, sw, 2.45, u0, 0, u0 + 0.5, 1);
       CITY_DECOR.shopfronts++;
-      // Enseigne au-dessus de la vitrine.
+      // Enseigne au-dessus de la vitrine, au format 4:1 de l'atlas, posée sur
+      // le haut de la devanture et contenue dans la bande de soubassement
+      // (3,70 m) : elle ne dépasse plus dans le vide devant la façade haute.
       if (rand() < 0.92) {
+        const signW = Math.min(bayW * 0.82, 3.0);
+        const signH = signW / 4;
         addSign(
           signBatch,
           cx + b.outX * 0.03,
-          b.baseY + 3.62,
+          b.baseY + 2.95 + signH / 2,
           cz + b.outZ * 0.03,
           yawFacing,
-          Math.min(bayW * 0.82, 5.0),
-          1.12,
+          signW,
+          signH,
           nextCell(),
         );
         CITY_DECOR.signs++;
@@ -1149,13 +1251,10 @@ export function buildCityDecor(
   CITY_DECOR.parked = parked.length;
   CITY_DECOR.parkedColliders = parked.length;
 
-  const routeCandidates = SAMPLED_ROADS.map(roadRoute).filter((route) => isStreetRoad(route.road));
+  // `planTraffic` ignore lui-même les routes qui ne sont pas des rues : ses
+  // index s'appliquent directement à `trafficRoutes`.
   trafficRoutes = SAMPLED_ROADS.map(roadRoute);
-  const trafficPlan = planTraffic(routeCandidates, rand, [{ x: input.spawn.x, z: input.spawn.z, r: 14 }]);
-  // planTraffic indexe ses routes dans `routeCandidates` : on remappe vers
-  // `trafficRoutes` (même ordre de SAMPLED_ROADS filtré) pour la mise à jour.
-  const candidateToGlobal = SAMPLED_ROADS.map((road, index) => (isStreetRoad(road) ? index : -1)).filter((i) => i >= 0);
-  trafficCars = trafficPlan.map((car) => ({ ...car, routeIndex: candidateToGlobal[car.routeIndex] }));
+  trafficCars = planTraffic(trafficRoutes, rand, [{ x: input.spawn.x, z: input.spawn.z, r: 14 }], parked);
   const trafficCounts = CAR_STYLES.map((_, style) => trafficCars.filter((car) => car.style === style).length);
   trafficFleet = createFleet(scene, geometries, materials, trafficCounts, 'traffic', true);
   const trafficSlotsPerStyle = CAR_STYLES.map(() => 0);

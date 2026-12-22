@@ -1369,7 +1369,8 @@ function buildFallbackCar(
  * réseau au chargement de la carte, alors qu'il peut arriver en parallèle.
  */
 export function prefetchCarModel(def: CarDef): void {
-  prefetchGlb(`${MODEL_ROOT}${def.model}`);
+  // Priorité haute : sans la voiture, rien ne démarre.
+  prefetchGlb(`${MODEL_ROOT}${def.model}`, 'high');
 }
 
 export async function loadCarVisual(
@@ -1378,7 +1379,7 @@ export async function loadCarVisual(
   /** Ciel de la scène : sa carte et l'intensité à laquelle elle est envoyée. */
   sky: SkyLighting | null = null,
 ): Promise<CarVisual> {
-  const gltf = await loadGlb(loader, `${MODEL_ROOT}${def.model}`);
+  const gltf = await loadGlb(loader, `${MODEL_ROOT}${def.model}`, 'high');
   const root = gltf.scene;
   root.updateMatrixWorld(true);
   // La dalle plate sous la caisse se retire avant de mesurer quoi que ce soit :

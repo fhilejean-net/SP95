@@ -10,6 +10,7 @@ import {
   planTraffic,
   roadRoute,
   routePose,
+  trafficLaneOffset,
 } from '../src/world/cityDecor.ts';
 
 function mulberry32(seed: number): () => number {
@@ -149,6 +150,75 @@ test('la circulation roule sur les rues, une voie par sens, hors ceinture', () =
     }
   }
   assert.deepEqual([...directions].sort(), [-1, 1], 'les deux sens circulent');
+});
+
+/** Deux rectangles orientés (demi-largeur hw, demi-longueur hl) se recoupent-ils ? */
+function rectsOverlap(
+  ax: number,
+  az: number,
+  ayaw: number,
+  ahw: number,
+  ahl: number,
+  bx: number,
+  bz: number,
+  byaw: number,
+  bhw: number,
+  bhl: number,
+): boolean {
+  const dx = bx - ax;
+  const dz = bz - az;
+  const axes: [number, number][] = [
+    [Math.cos(ayaw), -Math.sin(ayaw)],
+    [Math.sin(ayaw), Math.cos(ayaw)],
+    [Math.cos(byaw), -Math.sin(byaw)],
+    [Math.sin(byaw), Math.cos(byaw)],
+  ];
+  for (const [ux, uz] of axes) {
+    const dist = Math.abs(dx * ux + dz * uz);
+    const projA =
+      ahw * Math.abs(Math.cos(ayaw) * ux - Math.sin(ayaw) * uz) +
+      ahl * Math.abs(Math.sin(ayaw) * ux + Math.cos(ayaw) * uz);
+    const projB =
+      bhw * Math.abs(Math.cos(byaw) * ux - Math.sin(byaw) * uz) +
+      bhl * Math.abs(Math.sin(byaw) * ux + Math.cos(byaw) * uz);
+    if (dist >= projA + projB) return false;
+  }
+  return true;
+}
+
+test('la circulation ne traverse aucune voiture garée pendant une minute', () => {
+  const spawn = { x: -60, z: 62, r: 11 };
+  const routes = SAMPLED_ROADS.map(roadRoute);
+  assert.ok(trafficLaneOffset(10) + 0.96 < 5 - 0.9 - 0.16 - 0.9, 'la voie laisse la place aux voitures garées');
+  for (const [parkSeed, trafficSeed] of [[11, 4], [3, 9], [27, 15]]) {
+    const parked = planParkedCars(SAMPLED_ROADS, mulberry32(parkSeed), [spawn]);
+    const cars = planTraffic(routes, mulberry32(trafficSeed), [{ x: spawn.x, z: spawn.z, r: 14 }], parked);
+    assert.ok(parked.length > 40 && cars.length >= 10, `${cars.length} voitures en circulation`);
+    for (const car of cars) {
+      const route = routes[car.routeIndex];
+      const style = CAR_STYLES[car.style];
+      const lane = trafficLaneOffset(route.road.def.width);
+      for (let t = 0; t <= 60; t += 0.25) {
+        const s = (((car.s + car.dir * car.speed * t) % route.total) + route.total) % route.total;
+        const pose = routePose(route, s);
+        const tx = pose.tx * car.dir;
+        const tz = pose.tz * car.dir;
+        const x = pose.x - tz * lane;
+        const z = pose.z + tx * lane;
+        const yaw = Math.atan2(-tx, -tz);
+        for (const p of parked) {
+          if (p.roadId !== route.road.def.id) continue;
+          if (Math.hypot(p.x - x, p.z - z) > 8) continue;
+          const parkedStyle = CAR_STYLES[p.style];
+          const hit = rectsOverlap(
+            x, z, yaw, style.W / 2, style.L / 2,
+            p.x, p.z, p.yaw, parkedStyle.W / 2, p.length / 2,
+          );
+          assert.equal(hit, false, `collision à t=${t.toFixed(2)} s sur ${route.road.def.id} (graine ${parkSeed}/${trafficSeed})`);
+        }
+      }
+    }
+  }
 });
 
 test('routePose interpole le long du tracé, y compris sur une boucle fermée', () => {

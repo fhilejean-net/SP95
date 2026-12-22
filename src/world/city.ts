@@ -4,6 +4,7 @@ import {
   CITY,
   DRIFT_PAD,
   SAMPLED_ROADS,
+  SPAWN,
   SUMMIT,
   heightAt,
   nearestRoad,
@@ -369,7 +370,7 @@ export async function buildCity(
     buildings: buildingResult.placed,
     shopSigns,
     ends: roadEnds().map((end) => ({ x: end.x, z: end.z, radius: end.radius })),
-    spawn: { x: -60, z: 62 },
+    spawn: { x: SPAWN.x, z: SPAWN.z },
   });
 
   return props;

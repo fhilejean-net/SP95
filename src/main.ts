@@ -46,6 +46,7 @@ import { buildColParking } from './world/colParking.ts';
 import { buildMollendruz } from './world/mollendruz.ts';
 import { createColDebug } from './world/colDebug.ts';
 import { NEIGHBOURHOODS, buildCity, syncProps } from './world/city.ts';
+import { CITY_DECOR } from './world/cityDecor.ts';
 import { buildCircuit, circuitFloor, prefetchCircuit, type CircuitHandles } from './world/circuit.ts';
 import { buildFlatCircuit } from './world/flatCircuit.ts';
 import { TRACK, trackDistanceAt, trackSurfaceAt } from './world/trackLayout.ts';
@@ -3709,6 +3710,10 @@ async function boot() {
     },
     get neighbourhoods() {
       return { ...NEIGHBOURHOODS };
+    },
+    /** Compteurs du décor de rue : enseignes, vitrines, auvents, voitures, arbres. */
+    get cityDecor() {
+      return { ...CITY_DECOR };
     },
     get buildings() {
       return { ...BUILDINGS };

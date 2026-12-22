@@ -43,7 +43,10 @@ const VEGETATION_MODELS = ['trees_low_poly.glb', 'birch_trees.glb', 'grass.glb']
  * encore plusieurs mégaoctets, et elle n'arrivait qu'après la ville.
  */
 export function prefetchVegetation(): void {
-  for (const file of VEGETATION_MODELS) prefetchGlb(`${MODEL_ROOT}models/vegetation/${file}`);
+  // Priorité basse : les arbres et l'herbe attendent la voiture, les immeubles
+  // et le mobilier ; `buildVegetation` les promeut en priorité normale au
+  // moment où il les attend.
+  for (const file of VEGETATION_MODELS) prefetchGlb(`${MODEL_ROOT}models/vegetation/${file}`, 'low');
 }
 
 export interface VegetationSummary {
