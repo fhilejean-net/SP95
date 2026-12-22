@@ -37,7 +37,10 @@ Chaque prise est rendue à régime exactement constant par le modèle suivant :
 - une dispersion de combustion : gigue et poids croc/compression décorrélés,
   3 % d'allumages faibles et 1,5 % forts, forme de la compression qui respire
   lentement (noyau de compression plus long, atténué quand le poids de
-  compression est renforcé) ;
+  compression est renforcé) ; sur le V12, la gigue d'allumage croît avec le
+  régime — 0,0025 cycle à bas régime, 0,03 cycle à 8 000 tr/min
+  (`0,0025 + 0,0275 × (régime / 8 000)^2,2`) — pour disperser les harmoniques
+  aiguës du train d'impulsions ;
 - des couches de bruit d'échappement, d'admission et d'air synchronisées sur
   les allumages (bruits d'air et mécaniques réduits de 30 %, modes du bruit
   mécanique abaissés, rafale d'allumage moins large), les sous-harmoniques de
@@ -51,8 +54,13 @@ Chaque prise est rendue à régime exactement constant par le modèle suivant :
 Ces réglages sont ceux de la correction du 19 décembre 2026 après l'écoute
 Gemini des 29 prises (`docs/gemini-engine-verdicts.md`, passage 6) : modes
 aigus amortis, bruits aigus réduits, dispersion de combustion et respiration
-lente aléatoire remplaçant les sinusoïdes de période fixe. Les ancrages et la
-durée des boucles n'ont pas changé.
+lente aléatoire remplaçant les sinusoïdes de période fixe. Le 22 décembre 2026,
+la gigue du V12 est en plus renforcée à haut régime (`docs/gemini-engine-verdicts.md`,
+passage 7) : sur `v12-8000`, les harmoniques à 7–12 kHz dépassaient le fond de
+25–26 dB et sonnaient comme un sifflement aigu ; avec 0,03 cycle de gigue à
+8 000 tr/min, la raie la plus forte de cette zone n'est plus qu'à 10,4 dB du
+fond (même ordre que les enregistrements réels à 8 000 tr/min). Les ancrages
+et la durée des boucles n'ont pas changé.
 
 La boucle contient un nombre entier de cycles d'allumage (multiple de 24) : la
 fondamentale tombe sur une raie exacte et le raccord est continu, sans fondu

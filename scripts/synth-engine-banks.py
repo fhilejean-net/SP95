@@ -4,8 +4,10 @@ Produit les 29 prises MP3 de `public/audio/engines/` (v12, flat6, v8, rotary)
 qui ne contiennent aucun échantillon enregistré (voir
 `public/audio/engines/CREDITS.md`). Chaque prise est un modèle source-filtre
 périodique : train d'impulsions d'échappement par allumage avec le motif de
-l'architecture, dispersion de combustion (gigue, allumages faibles ou forts
-rares, poids croc/compression décorrélés), tuyauterie à modes résonants fixes
+l'architecture, dispersion de combustion (gigue — renforcée sur le V12 à haut
+régime pour disperser les harmoniques aiguës responsables du sifflement de
+`v12-8000` — allumages faibles ou forts rares, poids croc/compression
+découplés), tuyauterie à modes résonants fixes
 dont les modes aigus sont amortis, couches de bruit synchronisées (bruits
 aigus et métalliques réduits), sous-harmoniques de vilebrequin, respiration
 lente aléatoire périodique, saturation douce et égalisation par bandes vers
@@ -199,6 +201,11 @@ BANKS = {
         'rpms': [950, 2000, 3000, 4000, 5000, 6000, 7000, 8000],
         'pattern': [1.0, 0.95, 0.98, 0.97, 0.99, 0.94, 1.0, 0.96, 0.98, 0.97, 0.99, 0.94],
         'jitter_frac': 0.0025,
+        # Gigue d'allumage supplémentaire qui croît avec le régime : à 8 000 tr/min
+        # les raies harmoniques à 7–12 kHz ressortaient de 25 dB et sonnaient comme
+        # un sifflement aigu. Avec 0,03 cycle de gigue à 8 000 tr/min, elles
+        # retombent à 10 dB (même ordre que les enregistrements réels à 8 000 tr/min).
+        'jitter_ramp': (0.0275, 2.2),
         'amp_jitter': 0.055,
         'crack': (0.00018, 0.00090, 1.0),
         'thump': (0.00120, 0.00600, 0.50),
@@ -353,7 +360,9 @@ def render_take(bank_name, rpm, seed_extra=0, target_dur=3.0):
     # dispersion de combustion (rare allumage faible ou fort) et ondulation
     # lente aléatoire (fréquences entières : boucle sans raccord).
     idx = np.arange(cycles)
-    jitter = cfg['jitter_frac'] / f_fire * SR
+    ramp_extra, ramp_pow = cfg.get('jitter_ramp', (0.0, 1.0))
+    jitter_frac = cfg['jitter_frac'] + ramp_extra * (rpm / 8000.0) ** ramp_pow
+    jitter = jitter_frac / f_fire * SR
     times = idx * T + rng.normal(0.0, jitter, cycles)
     base_w = np.array([cfg['pattern'][int(i) % len(cfg['pattern'])] for i in range(cycles)])
     weights = base_w * (1.0 + rng.normal(0.0, cfg['amp_jitter'], cycles))

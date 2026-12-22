@@ -200,3 +200,29 @@ En repartant du rendu initial (celui qui obtient la meilleure moyenne) sans touc
 - `npx tsc --noEmit` : OK. `npm test` : 249/249 tests passés (dont `tests/audioDelivery.test.ts`, qui lance `verify-engine-delivery.py` et la lecture mobile émulée). `npm run build` : OK.
 - Le générateur versionné `scripts/synth-engine-banks.py` reproduit à l'octet près les 29 WAV et les 29 MP3 livrés (MD5 comparés).
 - `public/audio-preview.html` (table `DATA`, 73 sonies), `src/game/engineSamples.ts` (73 corrections), `public/audio/engines/CREDITS.md` et `README.md` sont à jour.
+
+## Passage 7 — Correction du sifflement de `v12-8000` (22 décembre 2026)
+
+Après le passage 6, `v12_8000` restait la prise la plus faible (4,33/10, deux votes sur trois signalant un « sifflement aigu » en arrière-plan) et `v12_5000` restait à 4,67/10. Le quota Gemini n'a pas été relancé pour ce passage : la correction repose sur des mesures spectrales et les contrôles automatiques de livraison.
+
+### Diagnostic
+
+- Spectre de puissance (Welch, 16 384 points) des 70 prises : sur `v12-8000`, les harmoniques du train d'allumage à 7,2, 8,0, 9,6, 10,4 et 11,2 kHz dépassent le fond local (±250 Hz) de 22,6 à 25,6 dB. Les autres paliers V12 en sont proches (`v12-7000` : 26,5 dB à 9,1 kHz ; `v12-6000` : 24,8 dB à 9,6 kHz), `v8-6000` et `rotary-8000` sont à 17–19 dB, `flat6-8000` à 15 dB.
+- Témoins réels à haut régime : `i4na-8000` (7 200–8 000 tr/min) culmine à 8,6 dB au-dessus du fond entre 4 et 12 kHz, `i4na-7000` à 8,6 dB, `k24-6000` à 8,6 dB, `v10-8000` (Audi R8, 9 000 tr/min) à 14,4 dB. Les raies de 25 dB du V12 synthétisé étaient donc hors d'échelle : un peigne de raies très fines entre 7 et 12 kHz, perçu comme un sifflement tenu.
+- Origine : la gigue d'allumage du V12 (`jitter_frac` 0,0025 cycle) ne dispersait pas les harmoniques d'ordre 9 à 15 du train d'impulsions. Ni les modes résonants (déjà amortis, Q × 0,65 au-dessus de 1 kHz) ni les couches de bruit (air, mécanique) n'étaient en cause : retirer l'air ou la mécanique ne changeait la surélévation que de 0,1 dB, car l'égalisation par bandes ramène le bruit au niveau cible.
+
+### Correction retenue
+
+- **Gigue d'allumage croissante avec le régime sur la banque V12** : `jitter_frac = 0,0025 + 0,0275 × (régime / 8 000)^2,2` cycle d'allumage (0,0028 à 950 tr/min, 0,0085 à 4 000, 0,0171 à 6 000, 0,0300 à 8 000). C'est une dispersion de combustion réaliste à haut régime (3 % du cycle), qui ne touche pas la fondamentale (la boucle reste un multiple de 24 cycles).
+- Les 8 prises V12 sont régénérées par `scripts/synth-engine-banks.py` (graines et durées inchangées ; seul le V12 change, les 21 autres prises synthétisées sont identiques à l'octet). Les ancrages ne changent pas ; les sonies sont remesurées : `v12_4000` 0,999 → 1,000, `v12_6000` 0,979 → 0,980, `v12_8000` 0,929 → 0,930 (les autres corrections bougent de ±0,001 par la médiane).
+
+### Mesures après correction
+
+- Surélévation maximale des raies entre 4 et 12 kHz (même mesure ±250 Hz) : `v12-8000` **25,6 → 10,4 dB** (raies 5,6 et 7,2 kHz ; 8,0 kHz retombe sous 8 dB), `v12-7000` 26,5 → 12,5 dB, `v12-6000` 24,8 → 15,2 dB, `v12-5000` 21,6 → 13,9 dB, `v12-4000` 18,6 → 17,5 dB, `v12-3000` 19,6 → 15,2 dB, `v12-2000` 16,6 → 14,5 dB, `v12-950` sans raie au-dessus de 8 dB.
+- Équilibre spectral inchangé (bandes 500–1 000 / 1 000–2 000 / 2 000–4 000 / 4 000–8 000 / 8 000–12 000 Hz de `v12-8000` : −3,7 / −9,1 / −11,7 / −16,2 / −25,3 dB avant, −3,7 / −9,1 / −11,7 / −16,3 / −25,2 dB après) : seul le peigne de raies est dispersé, pas le timbre.
+- Stabilité des prises V12 après correction : pire plage 0,53 % (`v12-6000`), pire dérive −0,17 %, erreur médiane 0,01 %, fondamentale présente (amplitude 1,00, proéminence 60–116), niveau minimal 0,80.
+- `scripts/verify-engine-delivery.py` : 70 prises valides, 0 erreur (via `npm run audio:verify`, 4/4 tests, dont la lecture mobile émulée des 73 MP3).
+
+### Limite
+
+- `v12-8000` et `v12-5000` n'ont pas été réécoutés par Gemini ni par une oreille humaine dans ce passage ; la baisse du sifflement est établie par la mesure spectrale, pas par une écoute. Une écoute reste à faire (en jeu ou sur `public/audio-preview.html`).
