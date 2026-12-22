@@ -14,6 +14,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import RAPIER from '@dimforge/rapier3d-compat';
 import { ROADS, SAMPLED_ROADS, heightAt, type RoadDef, type SampledRoad } from './layout.ts';
 import type { EnvironmentMaterials } from '../render/materials.ts';
+import { loadGlb, prefetchGlb } from '../render/glbCache.ts';
 
 // BASE_URL keeps the kit resolvable both at the dev root and under /SP95/ on
 // GitHub Pages.
@@ -38,6 +39,24 @@ const KIT_MODELS = [
 ] as const;
 
 type KitModel = (typeof KIT_MODELS)[number];
+
+/**
+ * Commande les quinze modèles du kit avant que la ville les demande. Ils se
+ * partagent la palette et pèsent quelques kilo-octets chacun, mais ils
+ * n'étaient demandés qu'après la construction de la ville : quinze allers-
+ * retours au milieu du chargement.
+ */
+export function prefetchStreetKit(): void {
+  for (const model of KIT_MODELS) prefetchGlb(`${KIT}/${model}.glb`);
+}
+
+/**
+ * PNG 1×1 transparent. Les quinze GLB du kit portent la même palette dans
+ * `Textures/colormap.png` : la première lecture la télécharge pour de bon,
+ * les autres lisent ce pixel neutre puis reçoivent la texture partagée.
+ */
+const PALETTE_STUB =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
 
 /** Half extents in model units, centered on the model's own height. */
 const COLLIDERS: Partial<Record<KitModel, [number, number, number]>> = {
@@ -478,8 +497,12 @@ function buildItems(): Item[] {
   return items;
 }
 
-async function loadTemplate(loader: GLTFLoader, model: KitModel): Promise<Template> {
-  const gltf = await loader.loadAsync(`${KIT}/${model}.glb`);
+async function loadTemplate(
+  loader: GLTFLoader,
+  model: KitModel,
+  sharedMap: THREE.Texture | null = null,
+): Promise<Template> {
+  const gltf = await loadGlb(loader, `${KIT}/${model}.glb`);
   gltf.scene.updateMatrixWorld(true);
   const geometries: THREE.BufferGeometry[] = [];
   // Collected through an array: TypeScript cannot follow assignments made in
@@ -515,6 +538,13 @@ async function loadTemplate(loader: GLTFLoader, model: KitModel): Promise<Templa
 
   material.metalness = 0;
   material.roughness = 0.82;
+  // La palette est partagée par tous les modèles : chaque GLB en livrait sa
+  // propre copie, donc quinze textures envoyées au GPU pour le même dessin.
+  if (sharedMap && sharedMap !== material.map) {
+    material.map?.dispose();
+    material.map = sharedMap;
+    material.needsUpdate = true;
+  }
   const map = material.map;
   if (model === 'road-crossing') {
     // The tile is a decal sitting a few millimetres over the road ribbon: bias
@@ -544,10 +574,28 @@ export async function buildStreetKit(
   world: RAPIER.World,
   mats: EnvironmentMaterials,
 ): Promise<StreetKitSummary> {
-  const loader = new GLTFLoader();
   const templates = new Map<KitModel, Template>();
+  // Premier modèle avec la vraie palette : sa texture devient celle de tous
+  // les autres, qui ne la retéléchargent pas.
+  const first = KIT_MODELS[0];
+  let sharedMap: THREE.Texture | null = null;
+  try {
+    const template = await loadTemplate(new GLTFLoader(), first);
+    templates.set(first, template);
+    sharedMap = template.material.map;
+  } catch (error) {
+    console.warn('[streetkit]', error);
+  }
+  const manager = new THREE.LoadingManager();
+  manager.setURLModifier((url) =>
+    sharedMap && url.includes('Textures/colormap.png') ? PALETTE_STUB : url,
+  );
+  const loader = new GLTFLoader(manager);
   const results = await Promise.allSettled(
-    KIT_MODELS.map(async (model) => ({ model, template: await loadTemplate(loader, model) })),
+    KIT_MODELS.slice(1).map(async (model) => ({
+      model,
+      template: await loadTemplate(loader, model, sharedMap),
+    })),
   );
   for (const result of results) {
     if (result.status === 'fulfilled') templates.set(result.value.model, result.value.template);

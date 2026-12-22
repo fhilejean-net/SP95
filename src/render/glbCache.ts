@@ -8,6 +8,11 @@ import type { GLTF, GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
  * 11 Mo de l'herbe, puis la voiture. Ici un fichier peut être commandé dès le
  * premier écran et relu au moment voulu — sans second téléchargement — et les
  * octets reçus font avancer la barre au lieu de la laisser figée.
+ *
+ * Les demandes sont triées : la voiture, les bâtiments et le mobilier partent
+ * tout de suite ; ce qui est marqué `low` (le décor lointain) attend qu'elles
+ * soient reçues. Sur un lien lent, les arbres n'ont pas à voler la bande
+ * passante à ce qui est nécessaire pour commencer à conduire.
  */
 
 export interface DownloadSnapshot {
@@ -18,16 +23,35 @@ export interface DownloadSnapshot {
   total: number;
 }
 
+/** Ordre de téléchargement : essentiel, normal, décor différé. */
+export type DownloadPriority = 'high' | 'normal' | 'low';
+
+const PRIORITY_RANK: Record<DownloadPriority, number> = { high: 0, normal: 1, low: 2 };
+
 interface Transfer {
   loaded: number;
   total: number;
   done: boolean;
 }
 
+interface QueuedRequest {
+  url: string;
+  priority: DownloadPriority;
+  resolve: (buffer: ArrayBuffer) => void;
+  reject: (error: unknown) => void;
+}
+
 const buffers = new Map<string, Promise<ArrayBuffer>>();
 const transfers = new Map<string, Transfer>();
+/** Demandes pas encore parties : promues ou attendues selon leur priorité. */
+const waiting: QueuedRequest[] = [];
+/** Téléchargements essentiels en cours : le décor attend qu'ils finissent. */
+let essentialActive = 0;
+let pumping = false;
+let lowTimer: ReturnType<typeof setTimeout> | null = null;
 let listener: ((snapshot: DownloadSnapshot) => void) | null = null;
 let scheduled = false;
+let lastNotify = 0;
 
 export function downloadSnapshot(): DownloadSnapshot {
   let bytes = 0;
@@ -47,30 +71,47 @@ export function watchDownloads(update: (snapshot: DownloadSnapshot) => void): vo
   update(downloadSnapshot());
 }
 
-/** Une seule notification par image, quel que soit le nombre de morceaux reçus. */
-function notify(): void {
-  if (!listener || scheduled) return;
+/**
+ * Prévient l'affichage sans attendre la prochaine image : un calcul long qui
+ * bloque le fil principal gelait aussi `requestAnimationFrame`, et l'écran
+ * restait sur « 0.0 Mo » alors que les octets étaient déjà là. Les jalons
+ * (début, fin d'un fichier) passent tout de suite ; les morceaux intermédiaires
+ * sont regroupés toutes les 80 ms.
+ */
+function notify(immediate = false): void {
+  if (!listener) return;
+  const now = performance.now();
+  if (immediate || now - lastNotify >= 80) {
+    lastNotify = now;
+    listener(downloadSnapshot());
+    return;
+  }
+  if (scheduled) return;
   scheduled = true;
-  requestAnimationFrame(() => {
+  setTimeout(() => {
     scheduled = false;
+    lastNotify = performance.now();
     listener?.(downloadSnapshot());
-  });
+  }, 80);
 }
 
-async function fetchBuffer(url: string): Promise<ArrayBuffer> {
-  const response = await fetch(url);
+async function fetchBuffer(url: string, priority: DownloadPriority): Promise<ArrayBuffer> {
+  // L'indication de priorité est ignorée par les navigateurs qui ne la
+  // connaissent pas ; la file d'attente ci-dessous fait le tri de toute façon.
+  const init: RequestInit = priority === 'normal' ? {} : ({ priority } as RequestInit);
+  const response = await fetch(url, init);
   if (!response.ok) throw new Error(`${url} : HTTP ${response.status}`);
   const announced = Number(response.headers.get('content-length') ?? 0);
   const transfer: Transfer = { loaded: 0, total: announced, done: false };
   transfers.set(url, transfer);
-  notify();
+  notify(true);
 
   if (!response.body) {
     const buffer = await response.arrayBuffer();
     transfer.loaded = buffer.byteLength;
     transfer.total = buffer.byteLength;
     transfer.done = true;
-    notify();
+    notify(true);
     return buffer;
   }
 
@@ -96,30 +137,104 @@ async function fetchBuffer(url: string): Promise<ArrayBuffer> {
   }
   transfer.done = true;
   transfer.total = Math.max(transfer.total, received);
-  notify();
+  notify(true);
   return joined.buffer;
 }
 
-/** Commande un fichier, ou rejoint la commande déjà passée. */
-export function preloadGlb(url: string): Promise<ArrayBuffer> {
-  let entry = buffers.get(url);
-  if (!entry) {
-    entry = fetchBuffer(url).catch((error) => {
-      // Un échec ne doit pas condamner la session : la prochaine demande
-      // repartira du réseau, et l'appelant verra l'erreur.
-      buffers.delete(url);
-      transfers.delete(url);
-      notify();
-      throw error;
-    });
-    buffers.set(url, entry);
+function startRequest(request: QueuedRequest): void {
+  const essential = request.priority !== 'low';
+  if (essential) essentialActive++;
+  const settle = (): void => {
+    if (essential) essentialActive--;
+    pumpQueue(true);
+  };
+  void fetchBuffer(request.url, request.priority).then(
+    (buffer) => {
+      settle();
+      request.resolve(buffer);
+    },
+    (error) => {
+      settle();
+      request.reject(error);
+    },
+  );
+}
+
+/**
+ * Fait partir les demandes en attente. Les essentielles (haute et normale)
+ * partent ensemble ; les basses attendent qu'il ne reste plus rien d'essentiel
+ * à recevoir. `allowLow` reste faux tant qu'une demande essentielle peut
+ * encore être déposée dans le même tour : un préchargement de décor ne doit
+ * pas partir avant la voiture simplement parce qu'il a été écrit en premier.
+ * Une demande promue entre-temps repart à sa nouvelle place.
+ */
+function pumpQueue(allowLow: boolean): void {
+  if (pumping) return;
+  pumping = true;
+  try {
+    for (let i = 0; i < waiting.length; ) {
+      const request = waiting[i];
+      if (request.priority === 'low') {
+        const blocked =
+          !allowLow || essentialActive > 0 || waiting.some((entry) => entry.priority !== 'low');
+        if (blocked) {
+          i++;
+          continue;
+        }
+      }
+      waiting.splice(i, 1);
+      startRequest(request);
+    }
+  } finally {
+    pumping = false;
   }
+  if (waiting.length > 0 && lowTimer === null) {
+    lowTimer = setTimeout(() => {
+      lowTimer = null;
+      pumpQueue(true);
+    }, 0);
+  }
+}
+
+/**
+ * Commande un fichier, ou rejoint la commande déjà passée. Une demande faite
+ * en priorité plus haute qu'une demande encore en attente la fait monter dans
+ * la file.
+ */
+export function preloadGlb(
+  url: string,
+  priority: DownloadPriority = 'normal',
+): Promise<ArrayBuffer> {
+  let entry = buffers.get(url);
+  if (entry) {
+    const queued = waiting.find((request) => request.url === url);
+    if (queued && PRIORITY_RANK[priority] < PRIORITY_RANK[queued.priority]) {
+      queued.priority = priority;
+      pumpQueue(false);
+    }
+    return entry;
+  }
+  entry = new Promise<ArrayBuffer>((resolve, reject) => {
+    waiting.push({ url, priority, resolve, reject });
+  }).catch((error) => {
+    // Un échec ne doit pas condamner la session : la prochaine demande
+    // repartira du réseau, et l'appelant verra l'erreur.
+    buffers.delete(url);
+    transfers.delete(url);
+    notify(true);
+    throw error;
+  });
+  // Personne n'a encore branché de gestionnaire : sans ce tampon, un échec
+  // d'un préchargement lancé sans `catch` remonterait en rejet non géré.
+  entry.catch(() => {});
+  buffers.set(url, entry);
+  pumpQueue(false);
   return entry;
 }
 
 /** Commande un fichier dont on n'a pas encore besoin. Un échec est sans effet. */
-export function prefetchGlb(url: string): void {
-  void preloadGlb(url).catch(() => {});
+export function prefetchGlb(url: string, priority: DownloadPriority = 'normal'): void {
+  void preloadGlb(url, priority).catch(() => {});
 }
 
 /**

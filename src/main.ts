@@ -53,7 +53,7 @@ import { insidePit } from './world/pitLayout.ts';
 import { insideDriftPad } from './world/driftPad.ts';
 import { isMenuOnly, MAP_ID, MAPS, mapUrl, MENU_ROUTES, type MapId } from './game/maps.ts';
 import { BUILDINGS, prefetchBuildingKit } from './world/buildings.ts';
-import { buildStreetKit, type StreetKitSummary } from './world/streetkit.ts';
+import { buildStreetKit, prefetchStreetKit, type StreetKitSummary } from './world/streetkit.ts';
 import { buildPuddles, type PuddleField } from './world/puddles.ts';
 import {
   buildVegetation,
@@ -188,9 +188,28 @@ const hudElement = document.getElementById('hud') as HTMLDivElement;
 const menuBest = document.getElementById('menu-best') as HTMLParagraphElement;
 
 function setLoading(progress: number, text: string): Promise<void> {
+  // Chaque étape reprend l'état de téléchargement du moment : le fil principal
+  // peut avoir été bloqué longtemps par le calcul précédent.
+  refreshLoadingDetail();
   loadingFill.style.width = `${Math.round(progress * 100)}%`;
   loadingText.textContent = text;
   return new Promise((resolve) => requestAnimationFrame(() => resolve()));
+}
+
+/**
+ * Accueil sans carte : le clic le plus probable est « Conduite libre ». La
+ * voiture choisie, les deux packs de la ville et le mobilier partent en tâche
+ * de fond pendant que le joueur lit le menu ; ils seront déjà dans le cache
+ * HTTP quand la carte s'ouvrira.
+ */
+function prefetchMenuAssets(): void {
+  // Un forfait économisé ou un onglet en arrière-plan n'a pas à télécharger
+  // 6 Mo pour un clic qui ne viendra peut-être pas.
+  const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
+  if (connection?.saveData || document.hidden) return;
+  prefetchCarModel(findCar(loadCarId()));
+  prefetchBuildingKit();
+  prefetchStreetKit();
 }
 
 /**
@@ -215,11 +234,20 @@ function refreshLoadingDetail(): void {
   };
   const parts: string[] = [];
   if (download.files > 0) {
-    parts.push(
-      download.done < download.files
-        ? `Modèles ${megabytes(download.bytes)} / ${megabytes(download.total)}`
-        : `Modèles reçus : ${megabytes(download.total)}`,
-    );
+    if (download.bytes < 1) {
+      // Le CDN livre souvent chaque GLB d'un seul bloc : tant qu'aucun octet
+      // n'est arrivé, annoncer « 0.0 Mo / 7.4 Mo » donnait l'impression que le
+      // téléchargement était bloqué.
+      parts.push(
+        download.total > 0
+          ? `Téléchargement des modèles (${megabytes(download.total)} annoncés)`
+          : 'Téléchargement des modèles…',
+      );
+    } else if (download.done < download.files) {
+      parts.push(`Modèles ${megabytes(download.bytes)} / ${megabytes(download.total)}`);
+    } else {
+      parts.push(`Modèles reçus : ${megabytes(download.total)}`);
+    }
   }
   parts.push(`${seconds} s`);
   const text = parts.join(' · ');
@@ -299,8 +327,16 @@ function refreshMenuBest(): void {
 
 async function boot() {
   const coarse = matchMedia('(pointer: coarse)').matches;
-  const fxParam = new URLSearchParams(window.location.search).get('fx');
+  const launch = new URLSearchParams(window.location.search);
+  const fxParam = launch.get('fx');
   const lowFx = fxParam === 'low';
+  /**
+   * Lancement direct d'une session en ville (`?start=…`, ce que posent les
+   * boutons du menu) : la conduite démarre sans attendre le décor. Le mobilier
+   * urbain, les arbres et les portiques se posent dans les premières secondes,
+   * une fois l'écran de chargement parti.
+   */
+  const eagerStart = launch.has('start') && !TRACK_MAP && !MOUNTAIN_MAP;
   // `?fx=full` verrouille la qualité : le gouverneur ne baisse plus la
   // résolution ni les ombres, quelle que soit la cadence mesurée. Sert aux
   // machines qui tiennent la charge et aux captures de contrôle.
@@ -340,6 +376,8 @@ async function boot() {
     finishLoading();
     menu.classList.remove('hidden');
     wireMenuOnly();
+    // Après l'affichage du menu : le premier écran reste instantané.
+    window.setTimeout(prefetchMenuAssets, 400);
     window.addEventListener('resize', () => {
       camera.aspect = window.innerWidth / window.innerHeight;
       camera.updateProjectionMatrix();
@@ -356,10 +394,16 @@ async function boot() {
    * et la carte ne s'ouvrait qu'après la somme des téléchargements.
    */
   const startingCar: CarDef = findCar(loadCarId());
+  // La voiture et la ville d'abord : ce sont elles qui manquent pour conduire.
   prefetchCarModel(startingCar);
   if (SUZUKA_MAP) prefetchCircuit();
-  if (!TRACK_MAP) prefetchVegetation();
-  if (!TRACK_MAP && !MOUNTAIN_MAP) prefetchBuildingKit();
+  if (!TRACK_MAP && !MOUNTAIN_MAP) {
+    prefetchBuildingKit();
+    prefetchStreetKit();
+  }
+  // En lancement direct, la végétation n'est commandée qu'après le départ :
+  // sur un lien lent, ses mégaoctets n'ont pas à retarder la conduite.
+  if (!TRACK_MAP && !eagerStart) prefetchVegetation();
   // L'atelier pèse plus que la ville : ses 16 Mo partent maintenant en même
   // temps que le reste, et la barre les compte au lieu de les ignorer.
   if (FLAT_MAP) prefetchPitProps();
@@ -561,6 +605,8 @@ async function boot() {
   let streetKit: StreetKitSummary = { models: 0, instances: 0, colliders: 0, roadMaterials: [] };
   let vegetation: VegetationSummary = { trees: 0, grass: 0 };
   let checkpoints: THREE.Vector3[] = [];
+  /** Vrai quand le décor différé (mobilier, arbres, portiques) est posé. */
+  let sceneryReady = false;
   /** Le ruban de glissière du col, pour traiter ses contacts latéraux. */
   let guardrailRun: GuardrailRun | null = mollendruz?.guardrail ?? null;
   /** Dry colour of each street-kit road tile, so the wet tint can be undone. */
@@ -593,19 +639,28 @@ async function boot() {
       puddles = buildPuddles(scene);
 
       await setLoading(0.68, 'Construction de la ville…');
+      refreshLoadingDetail();
       props = await buildCity(scene, world, materials);
 
-      await setLoading(0.74, 'Mobilier urbain…');
-      streetKit = await buildStreetKit(scene, world, materials);
+      if (!eagerStart) {
+        await setLoading(0.74, 'Mobilier urbain…');
+        streetKit = await buildStreetKit(scene, world, materials);
+      }
     }
 
-    await setLoading(0.8, 'Plantation des arbres…');
-    vegetation = await buildVegetation(scene, world, lowFx, sky.sunDirection);
+    if (!eagerStart) {
+      await setLoading(0.8, 'Plantation des arbres…');
+      vegetation = await buildVegetation(scene, world, lowFx, sky.sunDirection);
+    }
 
     if (!MOUNTAIN_MAP) {
-      await setLoading(0.85, 'Installation du circuit…');
+      // Les portes de course ne coûtent rien à calculer ; leurs portiques
+      // attendent le décor différé.
       checkpoints = buildRaceCheckpoints(12);
-      buildRaceGates(scene, materials, checkpoints);
+      if (!eagerStart) {
+        await setLoading(0.85, 'Installation du circuit…');
+        buildRaceGates(scene, materials, checkpoints);
+      }
     }
   }
 
@@ -2407,6 +2462,7 @@ async function boot() {
       console.warn('Atelier des stands indisponible', error);
     }
   }
+  if (!eagerStart) sceneryReady = true;
   // Les shaders et les textures ne montent sur le GPU qu'au premier vrai rendu :
   // `compile` prépare les programmes, `render` téléverse les images et dessine
   // une première fois. Faits après le « Prêt », ils laissaient la barre pleine
@@ -2416,7 +2472,7 @@ async function boot() {
   renderer.compile(scene, camera);
   renderer.render(scene, camera);
   await setLoading(1, 'Prêt');
-  await new Promise((resolve) => setTimeout(resolve, 220));
+  await new Promise((resolve) => setTimeout(resolve, 140));
   finishLoading();
   menu.classList.remove('hidden');
 
@@ -3644,6 +3700,10 @@ async function boot() {
     get vegetation(): VegetationSummary {
       return vegetation;
     },
+    /** Faux tant que le décor différé d'un lancement direct n'est pas posé. */
+    get sceneryReady() {
+      return sceneryReady;
+    },
     get roadEnds() {
       return roadEnds().length;
     },
@@ -3768,7 +3828,6 @@ async function boot() {
 
   // Le menu d'accueil renvoie ici avec la destination : la carte est chargée,
   // on peut maintenant lancer directement la session demandée.
-  const launch = new URLSearchParams(window.location.search);
   const open = launch.get('open');
   if (open === 'showroom') openShowroom();
   else if (open === 'garage') openGarage();
@@ -3783,6 +3842,46 @@ async function boot() {
         ? spawn
         : undefined;
     startMode('free', target);
+  }
+
+  /**
+   * Le décor de la ville qui n'était pas nécessaire pour démarrer : mobilier
+   * urbain, arbres et herbe, puis portiques de course. Chaque étape laisse
+   * passer une image pour que la conduite ne se fige pas pendant qu'il se
+   * pose. Les colliders arrivent avec leurs maillages, dans le même monde
+   * Rapier que la voiture.
+   */
+  async function loadScenery(): Promise<void> {
+    prefetchVegetation();
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    try {
+      streetKit = await buildStreetKit(scene, world, materials);
+      // La route était peut-être déjà mouillée (touche G) : les zébras du kit
+      // reçoivent leur teinte maintenant qu'ils existent.
+      if (isWetRoad()) applyWetLook(true);
+    } catch (error) {
+      console.warn('Mobilier urbain indisponible.', error);
+    }
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    try {
+      vegetation = await buildVegetation(scene, world, lowFx, sky.sunDirection);
+    } catch (error) {
+      console.warn('Végétation indisponible.', error);
+    }
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    try {
+      buildRaceGates(scene, materials, checkpoints);
+    } catch (error) {
+      console.warn('Portiques de course indisponibles.', error);
+    }
+    sceneryReady = true;
+  }
+  if (eagerStart) {
+    // Après le départ : l'écran de chargement s'efface pendant que la première
+    // image de conduite part, et le décor suit derrière elle.
+    window.setTimeout(() => {
+      void loadScenery();
+    }, 180);
   }
   return debugSurface;
 }

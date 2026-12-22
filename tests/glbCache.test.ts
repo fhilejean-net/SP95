@@ -79,3 +79,58 @@ test('loadGlb rend le graphe et le dossier du fichier', async () => {
   assert.equal(gltf.path, '/models/voitures/');
   assert.equal(gltf.bytes, 256);
 });
+
+test('le décor attend que la voiture et la ville soient reçues', async () => {
+  const calls: string[] = [];
+  const release = new Map<string, () => void>();
+  globalThis.fetch = ((input: string | URL | Request) => {
+    const url = String(input);
+    calls.push(url);
+    return new Promise<Response>((resolve) => release.set(url, () => resolve(response(128))));
+  }) as typeof fetch;
+
+  const decor = preloadGlb('/models/decor.glb', 'low');
+  const car = preloadGlb('/models/voiture.glb', 'high');
+  const city = preloadGlb('/models/ville.glb', 'normal');
+  // Le décor, déposé en premier, ne part pas avant les deux essentielles.
+  assert.deepEqual(calls, ['/models/voiture.glb', '/models/ville.glb']);
+
+  release.get('/models/ville.glb')?.();
+  await city;
+  assert.equal(calls.includes('/models/decor.glb'), false, 'le décor attend encore la voiture');
+
+  release.get('/models/voiture.glb')?.();
+  await car;
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.deepEqual(calls, ['/models/voiture.glb', '/models/ville.glb', '/models/decor.glb']);
+  release.get('/models/decor.glb')?.();
+  assert.equal((await decor).byteLength, 128);
+});
+
+test('une demande essentielle promeut un décor encore en attente', async () => {
+  let release: (() => void) | null = null;
+  const calls: string[] = [];
+  globalThis.fetch = ((input: string | URL | Request) => {
+    const url = String(input);
+    calls.push(url);
+    return new Promise<Response>((resolve) => {
+      release = () => resolve(response(64));
+    });
+  }) as typeof fetch;
+  const fire = (): void => {
+    if (release) release();
+  };
+
+  const first = preloadGlb('/models/herbe.glb', 'low');
+  assert.deepEqual(calls, [], 'le décor seul attend le tour suivant');
+  const promoted = preloadGlb('/models/herbe.glb');
+  assert.equal(first, promoted, 'la demande promue réutilise la même attente');
+  assert.deepEqual(calls, ['/models/herbe.glb']);
+  fire();
+  assert.equal((await promoted).byteLength, 64);
+  // Sans seconde demande, le décor finit par partir tout seul.
+  const alone = preloadGlb('/models/arbre.glb', 'low');
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  fire();
+  assert.equal((await alone).byteLength, 64);
+});
