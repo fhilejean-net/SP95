@@ -12,6 +12,7 @@ import {
 } from './layout.ts';
 import { roadEnds } from './terrain.ts';
 import { buildBuildings, type BuildingLot } from './buildings.ts';
+import { buildCityDecor, updateCityTraffic, type ShopSignSlot } from './cityDecor.ts';
 import type { EnvironmentMaterials } from '../render/materials.ts';
 
 function mulberry32(seed: number): () => number {
@@ -62,7 +63,7 @@ function buildNeighbourhoods(
   world: RAPIER.World,
   mats: EnvironmentMaterials,
   rand: () => number,
-): void {
+): ShopSignSlot[] {
   const ends = roadEnds();
   const placed: { x: number; z: number }[] = [];
   const free = (x: number, z: number, gap: number): boolean => {
@@ -235,34 +236,23 @@ function buildNeighbourhoods(
   instanced(gableGeometry(), mats.roofTile, roofs, 'house-roofs');
   instanced(new THREE.BoxGeometry(1, 1, 1), mats.shop, shops, 'shops');
 
-  // Signboards over the shop doors, and an awning under each one.
-  const signs: typeof bodies = [];
-  const awnings: typeof bodies = [];
+  // Enseignes peintes au-dessus des portes (l'atlas de cityDecor les dessine
+  // avec leur nom) ; les devantures et les auvents rayés sont posés par
+  // cityDecor à partir de `ground` et de la largeur de façade `span`.
+  const signs: ShopSignSlot[] = [];
   for (const shop of shops) {
     const face = new THREE.Vector3(0, 0, -1).applyAxisAngle(up, shop.yaw);
     signs.push({
-      x: shop.x + face.x * (shop.sz / 2 + 0.16),
-      y: shop.y + shop.sy / 2 - 0.5,
-      z: shop.z + face.z * (shop.sz / 2 + 0.16),
-      yaw: shop.yaw,
-      sx: shop.sx * 0.62,
-      sy: 0.9,
-      sz: 0.18,
-      tint: new THREE.Color(1, 1, 1),
-    });
-    awnings.push({
-      x: shop.x + face.x * (shop.sz / 2 + 0.85),
-      y: shop.y + shop.sy / 2 - 1.35,
-      z: shop.z + face.z * (shop.sz / 2 + 0.85),
-      yaw: shop.yaw,
-      sx: shop.sx * 0.8,
-      sy: 0.14,
-      sz: 1.7,
-      tint: new THREE.Color(1, 1, 1),
+      x: shop.x + face.x * (shop.sz / 2 + 0.22),
+      y: shop.y + shop.sy / 2 - 0.55,
+      z: shop.z + face.z * (shop.sz / 2 + 0.22),
+      yaw: Math.atan2(face.x, face.z),
+      width: 5.6,
+      height: 1.4,
+      ground: shop.y + 0.9 - shop.sy / 2,
+      span: shop.sx,
     });
   }
-  instanced(new THREE.BoxGeometry(1, 1, 1), mats.sign, signs, 'shop-signs');
-  instanced(new THREE.BoxGeometry(1, 1, 1), mats.roof, awnings, 'shop-awnings');
 
   const body = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
   for (const item of colliders) {
@@ -275,6 +265,8 @@ function buildNeighbourhoods(
       body,
     );
   }
+
+  return signs;
 }
 
 export async function buildCity(
@@ -308,7 +300,7 @@ export async function buildCity(
 
   // The modelled towers and street fronts (public/models/buildings) replace the
   // flat boxes; the kit builds its own colliders against the same lots.
-  await buildBuildings(scene, world, mats, lots, rand);
+  const buildingResult = await buildBuildings(scene, world, mats, lots, rand);
 
   // Trees live in world/vegetation.ts: the modelled birches and broadleaves
   // replaced the old procedural cones.
@@ -370,7 +362,15 @@ export async function buildCity(
   }
 
   // --- Neighbourhoods along the dead ends ----------------------------------
-  buildNeighbourhoods(scene, world, mats, rand);
+  const shopSigns = buildNeighbourhoods(scene, world, mats, rand);
+
+  // --- Décor de rue : enseignes, vitrines, auvents, voitures, arbres --------
+  buildCityDecor(scene, world, mats, rand, {
+    buildings: buildingResult.placed,
+    shopSigns,
+    ends: roadEnds().map((end) => ({ x: end.x, z: end.z, radius: end.radius })),
+    spawn: { x: -60, z: 62 },
+  });
 
   return props;
 }
@@ -382,4 +382,5 @@ export function syncProps(props: DynamicProp[]): void {
     prop.mesh.position.set(t.x, t.y - 0.1, t.z);
     prop.mesh.quaternion.set(r.x, r.y, r.z, r.w);
   }
+  updateCityTraffic(performance.now() / 1000);
 }
